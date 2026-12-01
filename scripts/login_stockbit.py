@@ -53,7 +53,28 @@ async def main() -> None:
         await page.goto("https://stockbit.com/login")
 
         while not captured_jwt:
-            await asyncio.sleep(1.0)
+            await asyncio.sleep(1.5)
+            if captured_jwt:
+                break
+            # Cek juga localStorage apabila user sudah berhasil masuk halaman utama Stockbit
+            try:
+                if "/login" not in page.url:
+                    candidate = await page.evaluate(
+                        """() => {
+                            for (let i = 0; i < localStorage.length; i++) {
+                                const k = localStorage.key(i) || '';
+                                const v = (localStorage.getItem(k) || '').replace(/^"|"$/g, '');
+                                if (v.split('.').length === 3 && v.startsWith('eyJ') && v.length > 60) {
+                                    return v;
+                                }
+                            }
+                            return null;
+                        }"""
+                    )
+                    if candidate:
+                        captured_jwt = candidate
+            except Exception:
+                pass
 
         await context.storage_state(path=str(STORAGE_FILE))
         print(f"\n[SUKSES] Sesi tersimpan di: {STORAGE_FILE}")

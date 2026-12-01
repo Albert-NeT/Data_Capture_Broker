@@ -1,11 +1,13 @@
 """
 Helper Login Interaktif Stockbit (Dijalankan di Host Laptop/PC).
 
-Membuka browser Chromium nyata agar pengguna dapat login ke akun Stockbit secara resmi
-(termasuk menyelesaikan OTP/verifikasi perangkat bila diminta oleh Stockbit), menunggu
-sampai pengguna benar-benar keluar dari halaman `/login` dan API `exodus.stockbit.com`
-merespons `200 OK`, lalu menyimpan `data/auth_state/storage_state.json` serta mengirim
-token ke Dashboard API (`http://localhost:8080/api/auth/token`).
+Menggunakan Persistent Browser Context (`data/auth_state/browser_profile`) sehingga Anda
+cukup login SEKALI SAJA (tidak perlu login ulang bila skrip dijalankan lagi), lalu mengekstrak
+Bearer Token resmi Stockbit dari:
+1. Header `Authorization: Bearer ...` pada request `*.stockbit.com` setelah login berhasil,
+2. Cookie `credentialStorage` Stockbit, dan
+3. `localStorage` / `sessionStorage` Stockbit,
+kemudian menyimpannya ke `storage_state.json` dan mengirimkannya ke Dashboard API.
 """
 
 from __future__ import annotations
@@ -14,25 +16,92 @@ import asyncio
 import json
 import os
 from pathlib import Path
+from typing import Any
+import urllib.parse
 import urllib.request
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 AUTH_DIR = ROOT_DIR / "data" / "auth_state"
+PROFILE_DIR = AUTH_DIR / "browser_profile"
 STORAGE_FILE = AUTH_DIR / "storage_state.json"
 API_URL = os.getenv("CAPTURE_API_URL", "http://localhost:8080/api/auth/token")
 
 
-def _has_valid_saved_session() -> bool:
-    if not STORAGE_FILE.exists():
-        return False
+def _find_token_in_obj(obj: Any) -> str | None:
+    """Recursively search decoded JSON from cookies/localStorage for Stockbit access token."""
+    if isinstance(obj, str):
+        s = obj.strip().strip('"')
+        if s.startswith("eyJ") and s.count(".") == 2 and len(s) > 60:
+            return s
+        return None
+    if isinstance(obj, dict):
+        # Prioritize explicit token keys first
+        for key in ("accessToken", "access_token", "jwt", "token", "idToken", "bearer"):
+            val = obj.get(key)
+            if isinstance(val, str) and len(val.strip()) > 30 and " " not in val.strip():
+                return val.strip()
+        for v in obj.values():
+            found = _find_token_in_obj(v)
+            if found:
+                return found
+    elif isinstance(obj, list):
+        for item in obj:
+            found = _find_token_in_obj(item)
+            if found:
+                return found
+    return None
+
+
+async def _extract_token_from_storage(context: Any, page: Any) -> str | None:
+    # 1. Inspect cookies on stockbit.com (especially `credentialStorage`)
     try:
-        data = json.loads(STORAGE_FILE.read_text(encoding="utf-8"))
-        for c in data.get("cookies", []):
-            if c.get("name") == "credentialStorage" and len(c.get("value", "")) > 40:
-                return True
+        cookies = await context.cookies("https://stockbit.com")
+        for c in cookies:
+            raw_val = urllib.parse.unquote(c.get("value", ""))
+            if raw_val.startswith("eyJ") and raw_val.count(".") == 2 and len(raw_val) > 60:
+                return raw_val
+            if raw_val.startswith("{"):
+                try:
+                    parsed = json.loads(raw_val)
+                    tok = _find_token_in_obj(parsed)
+                    if tok:
+                        return tok
+                except Exception:
+                    pass
     except Exception:
         pass
-    return False
+
+    # 2. Inspect localStorage & sessionStorage
+    try:
+        storage_dump = await page.evaluate(
+            """() => {
+                const out = [];
+                for (const store of [window.localStorage, window.sessionStorage]) {
+                    for (let i = 0; i < store.length; i++) {
+                        const k = store.key(i);
+                        if (k) out.push([k, store.getItem(k)]);
+                    }
+                }
+                return out;
+            }"""
+        )
+        for _k, raw_v in storage_dump:
+            if not raw_v:
+                continue
+            s = str(raw_v).strip()
+            if s.startswith("eyJ") and s.count(".") == 2 and len(s) > 60:
+                return s
+            if s.startswith("{") or s.startswith("["):
+                try:
+                    tok = _find_token_in_obj(json.loads(s))
+                    if tok:
+                        return tok
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+    return None
 
 
 async def main() -> None:
@@ -46,79 +115,73 @@ async def main() -> None:
         return
 
     AUTH_DIR.mkdir(parents=True, exist_ok=True)
+    PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+
     captured_jwt: str | None = None
+    logged_in_flag = False
 
     print("=== Stockbit Interactive Session & JWT Capture ===")
-    print("1. Jendela browser Chromium akan terbuka ke halaman login Stockbit.")
-    print("2. Silakan login sampai berhasil masuk ke halaman utama Stockbit (Stream / Watchlist).")
-    print("3. Jendela tidak akan tertutup sebelum Anda benar-benar berhasil login.\n")
-
-    use_existing = _has_valid_saved_session()
+    print("1. Jendela Chromium akan terbuka (profil login Anda disimpan otomatis).")
+    print("2. Silakan login sampai masuk ke halaman Stream, lalu klik salah satu saham (misal BBCA).")
 
     async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=False)
-        context = await browser.new_context(
-            storage_state=str(STORAGE_FILE) if use_existing else None
+        context = await p.chromium.launch_persistent_context(
+            user_data_dir=str(PROFILE_DIR),
+            headless=False,
         )
-        page = await context.new_page()
+        page = context.pages[0] if context.pages else await context.new_page()
 
-        def handle_response(response) -> None:
+        def handle_request(request: Any) -> None:
             nonlocal captured_jwt
-            if captured_jwt:
+            if captured_jwt or not logged_in_flag:
                 return
-            # Hanya tangkap token dari endpoint resmi exodus.stockbit.com yang sukses (HTTP 200)
-            # dan pastikan pengguna sudah melewati halaman /login!
-            if "exodus.stockbit.com" not in response.url or response.status != 200:
+            url_l = request.url.lower()
+            if "stockbit.com" not in url_l:
                 return
-            current_url = page.url.lower()
-            if "/login" in current_url or "/register" in current_url:
-                return
-            auth = (
-                response.request.headers.get("authorization")
-                or response.request.headers.get("Authorization")
-            )
-            if auth and auth.lower().startswith("bearer ") and len(auth) > 35:
-                token_val = auth.split(" ", 1)[1].strip()
-                # Utamakan JWT 3-segmen (eyJ...) atau token sesi terautentikasi exodus
-                if token_val.startswith("eyJ") or "/stream" in current_url or "/symbol/" in current_url:
-                    captured_jwt = token_val
+            auth = request.headers.get("authorization") or request.headers.get("Authorization")
+            if auth and auth.lower().startswith("bearer "):
+                candidate = auth.split(" ", 1)[1].strip()
+                if len(candidate) > 35:
+                    captured_jwt = candidate
 
-        page.on("response", handle_response)
-        await page.goto("https://stockbit.com/login")
+        page.on("request", handle_request)
+        await page.goto("https://stockbit.com/stream", wait_until="domcontentloaded")
 
-        nudged_symbol_page = False
+        ticks_since_login = 0
         while not captured_jwt:
             await asyncio.sleep(1.5)
-            if captured_jwt:
-                break
             current_url = page.url.lower()
             cookies = await context.cookies("https://stockbit.com")
             cred_cookie = next((c["value"] for c in cookies if c["name"] == "credentialStorage"), "")
-            is_authenticated = "/stream" in current_url or len(cred_cookie) > 50
 
-            # Hanya pindah ke halaman simbol BBCA jika pengguna benar-benar sudah selesai login
             if (
-                not nudged_symbol_page
-                and is_authenticated
-                and "stockbit.com" in current_url
+                "stockbit.com" in current_url
                 and "/login" not in current_url
+                and "/register" not in current_url
+                and ("/stream" in current_url or "/symbol/" in current_url or len(cred_cookie) > 50)
             ):
-                await asyncio.sleep(1.5)
-                if not captured_jwt:
-                    nudged_symbol_page = True
-                    print("[INFO] Login berhasil! Mengambil Bearer Token aktif dari halaman saham BBCA...")
+                logged_in_flag = True
+                ticks_since_login += 1
+
+                # Coba ekstrak langsung dari cookie / storage browser
+                tok = await _extract_token_from_storage(context, page)
+                if tok:
+                    captured_jwt = tok
+                    break
+
+                # Buka halaman saham BBCA setiap beberapa detik bila belum terpancing request API
+                if ticks_since_login in (2, 6, 12) and "/symbol/" not in current_url:
+                    print("[INFO] Membuka halaman simbol BBCA untuk menyadap Bearer Token API...")
                     try:
                         await page.goto("https://stockbit.com/symbol/BBCA", wait_until="domcontentloaded")
                     except Exception:
                         pass
 
-        # Beri jeda singkat agar seluruh cookie sesi tertulis penuh
-        await asyncio.sleep(1.5)
+        await asyncio.sleep(1.0)
         await context.storage_state(path=str(STORAGE_FILE))
         print(f"\n[SUKSES] Sesi login tersimpan di: {STORAGE_FILE}")
         print(f"[SUKSES] Preview Token: {captured_jwt[:16]}...{captured_jwt[-10:]}")
 
-        # Kirim ke API Docker yang sedang berjalan (coba port 8080 lalu fallback 8001)
         for target_url in [API_URL, "http://localhost:8001/api/auth/token"]:
             try:
                 payload = json.dumps(
@@ -137,7 +200,6 @@ async def main() -> None:
                 print(f"[WARN] Gagal mengirim ke {target_url}: {exc}")
 
         await context.close()
-        await browser.close()
 
 
 if __name__ == "__main__":

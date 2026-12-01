@@ -53,21 +53,18 @@ async def capture_jwt_from_saved_session() -> str | None:
         )
         page = await context.new_page()
 
-        def _on_response(response) -> None:
+        def _on_request(request) -> None:
             nonlocal captured_token
             if captured_token:
                 return
-            if "exodus.stockbit.com" not in response.url or response.status != 200:
+            if "stockbit.com" not in request.url.lower():
                 return
-            auth_header = (
-                response.request.headers.get("authorization")
-                or response.request.headers.get("Authorization")
-            )
+            auth_header = request.headers.get("authorization") or request.headers.get("Authorization")
             if auth_header and auth_header.lower().startswith("bearer ") and len(auth_header) > 35:
-                if "/login" not in page.url:
+                if "/login" not in page.url.lower():
                     captured_token = auth_header.split(" ", 1)[1].strip()
 
-        page.on("response", _on_response)
+        page.on("request", _on_request)
         try:
             await page.goto(f"{settings.stockbit.app_web_url}/symbol/BBCA", wait_until="domcontentloaded", timeout=30000)
             for _ in range(20):

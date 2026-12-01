@@ -35,8 +35,9 @@ cp .env.example .env
 # 2. Bangun dan jalankan seluruh 6 container di background
 docker compose up -d --build
 
-# 3. Buka Web Monitoring Dashboard di browser
-# http://localhost:8080
+# 3. Buka Web Monitoring Dashboard & Dokumentasi API di browser
+# Frontend UI (TailAdmin): http://localhost:8080
+# Backend Swagger OpenAPI: http://localhost:8001/docs
 ```
 
 ### Cara Mengisi / Menangkap Token Sesi JWT Stockbit

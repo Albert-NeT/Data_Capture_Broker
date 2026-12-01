@@ -313,6 +313,25 @@ export function OrderbookPage() {
             />
           </div>
 
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {["BBCA", "BBRI", "BMRI", "BBNI", "TLKM", "ASII", "GOTO", "BREN", "AMMN", "ADRO"].map(
+              (tk) => (
+                <button
+                  key={tk}
+                  type="button"
+                  onClick={() => setSelectedTicker(tk)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                    selectedTicker === tk
+                      ? "bg-brand-500 text-white"
+                      : "bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300"
+                  }`}
+                >
+                  {tk}
+                </button>
+              )
+            )}
+          </div>
+
           {/* OHLC + ARA/ARB + Lot/Val/Avg Header Grid */}
           <div className="mt-4 grid grid-cols-3 gap-x-4 gap-y-2 rounded-xl bg-gray-50 p-3.5 text-xs dark:bg-gray-800/60">
             <div className="flex justify-between">

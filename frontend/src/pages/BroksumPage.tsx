@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Download, Play, Search, Trash2 } from "lucide-react";
+import { useEffect, useId, useState } from "react";
+import { Download, Play, RefreshCw, Search, Sparkles, Trash2 } from "lucide-react";
 import { apiFetch, formatCompactId, formatInt } from "../services/api";
 import { DataTable } from "../components/DataTable";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -29,18 +29,51 @@ interface BroksumResponse {
   sellers: BrokerRow[];
 }
 
+interface CapturedTickerOverview {
+  ticker: string;
+  company_name: string;
+  sector: string;
+  is_lq45: boolean;
+  latest_date: string | null;
+  bandar_action: string;
+  bandar_score: number;
+  top3_net_val: number;
+  total_buy_val: number;
+}
+
 function brokerCodeColor(category: string): string {
   if (category === "Foreign") return "text-red-500 dark:text-red-400";
   if (category === "Gov") return "text-emerald-600 dark:text-emerald-400";
   return "text-purple-600 dark:text-purple-400";
 }
 
+function bandarBadgeClass(action: string): string {
+  if (action === "Big Acc" || action === "Acc") {
+    return "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300";
+  }
+  if (action === "Big Dist" || action === "Dist") {
+    return "bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300";
+  }
+  if (action === "Belum Ditarik") {
+    return "bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400";
+  }
+  return "bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300";
+}
+
 export function BroksumPage() {
+  const datalistId = useId();
+
   // Job Controls State
-  const [histDays, setHistDays] = useState(10);
+  const [histDays, setHistDays] = useState(5);
   const [histTickerFilter, setHistTickerFilter] = useState("");
   const [allowSim, setAllowSim] = useState(false);
   const [jobToast, setJobToast] = useState<string | null>(null);
+
+  // Browsable Screener / Ticker Directory State (No need to memorize ticker codes!)
+  const [directoryQuery, setDirectoryQuery] = useState("");
+  const [actionFilter, setActionFilter] = useState("");
+  const [directoryRows, setDirectoryRows] = useState<CapturedTickerOverview[]>([]);
+  const [directoryLoading, setDirectoryLoading] = useState(false);
 
   // Explorer State
   const [ticker, setTicker] = useState("BBCA");
@@ -53,6 +86,26 @@ export function BroksumPage() {
   const [summary, setSummary] = useState<BroksumResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [confirmTruncate, setConfirmTruncate] = useState(false);
+
+  const fetchDirectory = async () => {
+    setDirectoryLoading(true);
+    try {
+      const params = new URLSearchParams({
+        q: directoryQuery,
+        action_filter: actionFilter,
+        investor_type: investorType,
+        limit: "150",
+      });
+      const rows = await apiFetch<CapturedTickerOverview[]>(
+        `/api/broksum/captured-overview?${params.toString()}`
+      );
+      setDirectoryRows(rows);
+    } catch {
+      // ignore transient error
+    } finally {
+      setDirectoryLoading(false);
+    }
+  };
 
   const fetchSummary = async () => {
     setLoading(true);
@@ -75,8 +128,36 @@ export function BroksumPage() {
   };
 
   useEffect(() => {
+    fetchDirectory();
+  }, [directoryQuery, actionFilter, investorType]);
+
+  useEffect(() => {
     fetchSummary();
   }, [ticker, dateFrom, dateTo, investorType, marketType, mode]);
+
+  const selectStockFromList = (code: string) => {
+    setTicker(code);
+    setTickerInput(code);
+  };
+
+  const quickFetchSingleTicker = async (code: string, days = 5) => {
+    selectStockFromList(code);
+    const res = await apiFetch<{ message: string }>("/api/jobs/broksum/historical", {
+      method: "POST",
+      body: JSON.stringify({
+        days,
+        tickers: [code],
+        market_type: marketType,
+        investor_type: investorType,
+        use_simulation_if_no_jwt: allowSim,
+      }),
+    });
+    setJobToast(`Menarik data Broksum ${code} (${days} hari bursa)... ${res.message}`);
+    window.setTimeout(() => {
+      fetchDirectory();
+      fetchSummary();
+    }, 2500);
+  };
 
   const applyRangeDays = (daysBack: number) => {
     const end = new Date();
@@ -102,30 +183,37 @@ export function BroksumPage() {
       }),
     });
     setJobToast(res.message);
-    window.setTimeout(fetchSummary, 2500);
+    window.setTimeout(() => {
+      fetchDirectory();
+      fetchSummary();
+    }, 3000);
   };
 
   const triggerEodJob = async () => {
     const res = await apiFetch<{ message: string }>("/api/jobs/broksum/eod", {
       method: "POST",
       body: JSON.stringify({
-        skip_readiness_probe: allowSim,
+        skip_readiness_probe: true,
         use_simulation_if_no_jwt: allowSim,
       }),
     });
     setJobToast(res.message);
-    window.setTimeout(fetchSummary, 2500);
+    window.setTimeout(() => {
+      fetchDirectory();
+      fetchSummary();
+    }, 3000);
   };
 
   const handleTruncateStaging = async () => {
     const res = await apiFetch<{ message: string }>("/api/broksum/truncate", { method: "POST" });
     setJobToast(res.message);
+    await fetchDirectory();
     await fetchSummary();
   };
 
   const maxRows = Math.max(summary?.buyers.length ?? 0, summary?.sellers.length ?? 0);
-  // Marker position 0..100% from -100..+100 score
   const markerPct = Math.max(2, Math.min(98, ((summary?.bandar_score ?? 0) + 100) / 2));
+  const selectedCompany = directoryRows.find((d) => d.ticker === ticker)?.company_name;
 
   return (
     <div className="space-y-6">
@@ -135,7 +223,7 @@ export function BroksumPage() {
             Broker Summary (Broksum) — Seluruh Ticker BEI
           </h1>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-            Eksekusi Job 1 (Historis x Hari Harian) & Job 2 (Penutupan EOD 18:30 WITA) serta kalkulasi SQL dinamis.
+            Pilih saham langsung dari direktori nama perusahaan di bawah tanpa perlu menghafal kode ticker.
           </p>
         </div>
       </div>
@@ -165,7 +253,7 @@ export function BroksumPage() {
             </span>
           </div>
           <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-            Menyimpan per tanggal harian sehingga akumulasi berapapun harinya dapat dijumlahkan instan via SQL.
+            Kosongkan filter ticker untuk menarik <strong>seluruh saham BEI</strong>, atau isi beberapa kode untuk tes cepat.
           </p>
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
@@ -187,7 +275,7 @@ export function BroksumPage() {
               </label>
               <input
                 type="text"
-                placeholder="Misal: BBCA, BMRI, BBRI (atau kosongkan)"
+                placeholder="Kosongkan untuk semua saham BEI"
                 value={histTickerFilter}
                 onChange={(e) => setHistTickerFilter(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800"
@@ -202,7 +290,7 @@ export function BroksumPage() {
                 onChange={(e) => setAllowSim(e.target.checked)}
                 className="rounded"
               />
-              <span>Gunakan Simulasi Demo bila JWT belum aktif</span>
+              <span>Simulasi Demo bila tanpa JWT</span>
             </label>
             <button
               type="button"
@@ -225,12 +313,11 @@ export function BroksumPage() {
             </span>
           </div>
           <p className="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-            Pasar tutup pukul 17:15 WITA, namun data Broksum Stockbit rilis sekitar pukul 18:00–19:00 WITA. Dilengkapi{" "}
-            <strong>Readiness Probe</strong> otomatis sebelum menarik seluruh ticker.
+            Menarik data Broker Summary penutupan terbaru untuk <strong>seluruh emiten BEI</strong> secara paralel menggunakan multi-worker.
           </p>
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3 pt-2">
             <div className="text-xs text-gray-500 dark:text-gray-400">
-              Cakupan: <strong>Seluruh Emiten Aktif (ALL, FOREIGN, DOMESTIC)</strong>
+              Begitu selesai, daftar saham di bawah otomatis terisi sinyal Akumulasi/Distribusi!
             </div>
             <button
               type="button"
@@ -244,13 +331,176 @@ export function BroksumPage() {
         </div>
       </div>
 
+      {/* NEW: Browsable Stock Directory & Screener Card (No need to know stock codes!) */}
+      <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-theme-xs dark:border-gray-800 dark:bg-gray-900">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div>
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-5 w-5 text-brand-500" />
+              <h2 className="text-base font-semibold text-gray-900 dark:text-white">
+                Direktori Saham BEI & Screener Sinyal Broksum (Klik Baris untuk Lihat Detail)
+              </h2>
+            </div>
+            <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+              Cari berdasarkan <strong>Nama Perusahaan</strong> (misal: <em>Bank</em>, <em>Telkom</em>, <em>Tambang</em>, <em>Indofood</em>) atau filter sinyal akumulasi.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={fetchDirectory}
+            className="inline-flex items-center gap-1.5 self-start rounded-xl border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${directoryLoading ? "animate-spin" : ""}`} />
+            <span>Refresh Daftar</span>
+          </button>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="relative min-w-64 flex-1">
+            <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-gray-400" />
+            <input
+              type="search"
+              placeholder="Ketik nama perusahaan, sektor, atau kode saham (contoh: Bank, Energi, Telkom)..."
+              value={directoryQuery}
+              onChange={(e) => setDirectoryQuery(e.target.value)}
+              className="w-full rounded-xl border border-gray-300 bg-white py-2 pr-3 pl-9 text-sm dark:border-gray-700 dark:bg-gray-800"
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { label: "Semua Saham", val: "" },
+              { label: "Big Acc", val: "Big Acc" },
+              { label: "Acc", val: "Acc" },
+              { label: "Neutral", val: "Neutral" },
+              { label: "Dist", val: "Dist" },
+              { label: "Big Dist", val: "Big Dist" },
+            ].map((tab) => (
+              <button
+                key={tab.label}
+                type="button"
+                onClick={() => setActionFilter(tab.val)}
+                className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                  actionFilter === tab.val
+                    ? "bg-brand-500 text-white"
+                    : "border border-gray-200 bg-gray-50 text-gray-600 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="mt-4">
+          <DataTable
+            caption="Direktori saham BEI dan ringkasan sinyal Broker Summary"
+            maxHeightClass="!max-h-64"
+          >
+            <thead className="bg-gray-100 text-xs font-semibold text-gray-600 uppercase dark:bg-gray-800 dark:text-gray-300">
+              <tr>
+                <th className="px-3 py-2.5">Kode</th>
+                <th className="px-3 py-2.5">Nama Perusahaan</th>
+                <th className="px-3 py-2.5">Sektor</th>
+                <th className="px-3 py-2.5">Sinyal Bandar</th>
+                <th className="px-3 py-2.5 text-right">Top 3 Net Val</th>
+                <th className="px-3 py-2.5">Tanggal Data</th>
+                <th className="px-3 py-2.5 text-right">Aksi Cepat</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100 bg-white dark:divide-gray-800 dark:bg-gray-900">
+              {directoryRows.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-8 text-center text-xs text-gray-400">
+                    Tidak ada saham yang cocok dengan pencarian tersebut. Klik &quot;Sync Seluruh Ticker BEI&quot; di menu Overview jika daftar masih sedikit.
+                  </td>
+                </tr>
+              ) : (
+                directoryRows.map((item) => {
+                  const isSelected = item.ticker === ticker;
+                  return (
+                    <tr
+                      key={item.ticker}
+                      onClick={() => selectStockFromList(item.ticker)}
+                      className={`cursor-pointer transition ${
+                        isSelected
+                          ? "bg-brand-50/80 dark:bg-brand-500/15"
+                          : "hover:bg-gray-50 dark:hover:bg-gray-800/50"
+                      }`}
+                    >
+                      <td className="px-3 py-2 font-bold text-brand-600 dark:text-brand-400">
+                        {item.ticker}
+                        {item.is_lq45 && (
+                          <span className="ml-1.5 rounded bg-brand-100 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700 dark:bg-brand-500/20 dark:text-brand-300">
+                            LQ45
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 text-xs font-medium text-gray-800 dark:text-gray-200">
+                        {item.company_name}
+                      </td>
+                      <td className="px-3 py-2 text-xs text-gray-500 dark:text-gray-400">
+                        {item.sector}
+                      </td>
+                      <td className="px-3 py-2">
+                        <span
+                          className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${bandarBadgeClass(
+                            item.bandar_action
+                          )}`}
+                        >
+                          {item.bandar_action}
+                        </span>
+                      </td>
+                      <td
+                        className={`px-3 py-2 text-right text-xs font-semibold ${
+                          item.top3_net_val > 0
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : item.top3_net_val < 0
+                              ? "text-red-500 dark:text-red-400"
+                              : "text-gray-400"
+                        }`}
+                      >
+                        {item.latest_date ? formatCompactId(item.top3_net_val) : "-"}
+                      </td>
+                      <td className="px-3 py-2 text-xs text-gray-500">
+                        {item.latest_date ?? "Belum ditarik"}
+                      </td>
+                      <td
+                        className="px-3 py-2 text-right"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => quickFetchSingleTicker(item.ticker, 5)}
+                          className="rounded-lg border border-brand-200 bg-brand-50 px-2.5 py-1 text-[11px] font-semibold text-brand-600 hover:bg-brand-100 dark:border-brand-500/30 dark:bg-brand-500/15 dark:text-brand-300"
+                        >
+                          {item.latest_date ? "Update 5H" : "Tarik 5H"}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </DataTable>
+        </div>
+      </div>
+
       {/* Stockbit-Style Broker Summary Explorer Card */}
       <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-theme-xs dark:border-gray-800 dark:bg-gray-900">
+        <datalist id={datalistId}>
+          {directoryRows.map((d) => (
+            <option key={d.ticker} value={d.ticker}>
+              {d.company_name} ({d.sector})
+            </option>
+          ))}
+        </datalist>
+
         {/* Filter Controls */}
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-gray-100 pb-5 dark:border-gray-800">
           <div className="flex flex-wrap items-end gap-3">
             <div>
-              <label className="block text-xs font-medium text-gray-500">Kode Saham</label>
+              <label className="block text-xs font-medium text-gray-500">Pilih / Ketik Saham</label>
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -260,9 +510,10 @@ export function BroksumPage() {
               >
                 <input
                   type="text"
+                  list={datalistId}
                   value={tickerInput}
                   onChange={(e) => setTickerInput(e.target.value.toUpperCase())}
-                  className="w-28 rounded-l-xl border border-gray-300 bg-white px-3 py-2 text-sm font-bold uppercase dark:border-gray-700 dark:bg-gray-800"
+                  className="w-36 rounded-l-xl border border-gray-300 bg-white px-3 py-2 text-sm font-bold uppercase dark:border-gray-700 dark:bg-gray-800"
                 />
                 <button
                   type="submit"
@@ -341,7 +592,6 @@ export function BroksumPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {/* Net / Gross Toggle */}
             <div className="inline-flex rounded-xl border border-gray-200 bg-gray-100 p-1 dark:border-gray-800 dark:bg-gray-800">
               <button
                 type="button"
@@ -388,20 +638,15 @@ export function BroksumPage() {
 
         {/* Stockbit-Style Broker Action Spectrum Bar */}
         <div className="mt-5 rounded-xl bg-gray-50 p-4 dark:bg-gray-800/50">
-          <div className="flex items-center justify-between text-xs font-semibold">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
             <span className="text-gray-500 dark:text-gray-400">
-              Broker Action — <strong className="text-gray-900 dark:text-white">{summary?.ticker}</strong>{" "}
-              ({summary?.days_covered ?? 0} hari bursa terhitung)
+              Broker Action —{" "}
+              <strong className="text-gray-900 dark:text-white">
+                {summary?.ticker} {selectedCompany ? `(${selectedCompany})` : ""}
+              </strong>{" "}
+              • {summary?.days_covered ?? 0} hari bursa terhitung
             </span>
-            <span
-              className={`rounded-full px-3 py-0.5 font-bold ${
-                (summary?.bandar_score ?? 0) > 10
-                  ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300"
-                  : (summary?.bandar_score ?? 0) < -10
-                    ? "bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300"
-                    : "bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-200"
-              }`}
-            >
+            <span className={`rounded-full px-3 py-0.5 font-bold ${bandarBadgeClass(summary?.bandar_action ?? "Neutral")}`}>
               {summary?.bandar_action ?? "Neutral"}
             </span>
           </div>
@@ -418,7 +663,7 @@ export function BroksumPage() {
           </div>
         </div>
 
-        {/* Side-by-Side Buyer & Seller Table (Matching Screenshot 1) */}
+        {/* Side-by-Side Buyer & Seller Table */}
         <div className="mt-5">
           <DataTable caption={`Tabel Broker Summary ${ticker}`}>
             <thead className="bg-gray-100 text-xs font-semibold text-gray-600 uppercase dark:bg-gray-800 dark:text-gray-300">
@@ -446,8 +691,16 @@ export function BroksumPage() {
                 </tr>
               ) : maxRows === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-10 text-center text-gray-400">
-                    Belum ada data Broksum untuk {ticker} pada rentang tanggal ini. Jalankan Job 1 / Job 2 di atas.
+                  <td colSpan={10} className="py-10 text-center text-gray-500">
+                    <div>Belum ada data tersimpan untuk <strong>{ticker}</strong> pada tanggal ini.</div>
+                    <button
+                      type="button"
+                      onClick={() => quickFetchSingleTicker(ticker, 5)}
+                      className="mt-3 inline-flex items-center gap-2 rounded-xl bg-brand-500 px-4 py-2 text-xs font-semibold text-white hover:bg-brand-600"
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                      <span>Tarik Data {ticker} (5 Hari Terakhir) Sekarang</span>
+                    </button>
                   </td>
                 </tr>
               ) : (

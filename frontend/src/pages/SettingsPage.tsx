@@ -134,7 +134,7 @@ export function SettingsPage() {
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-            Auth JWT Stockbit & Pengaturan Sistem (`config.yaml`)
+            Auth JWT Stockbit & Pengaturan Sistem (<code>config.yaml</code>)
           </h1>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
             Kelola sesi Bearer Token Playwright serta parameter dinamis sesuai instruksi profesor.
@@ -243,7 +243,7 @@ export function SettingsPage() {
           className="rounded-2xl border border-gray-200 bg-white p-6 shadow-theme-xs space-y-4 dark:border-gray-800 dark:bg-gray-900"
         >
           <h2 className="text-base font-semibold text-gray-900 dark:text-white">
-            Konfigurasi Operasional (`config/config.yaml`)
+            Konfigurasi Operasional (<code>config/config.yaml</code>)
           </h2>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

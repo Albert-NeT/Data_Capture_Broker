@@ -47,6 +47,66 @@ async def get_available_tickers(
     ]
 
 
+@router.get("/captured-overview")
+async def get_captured_tickers_overview(
+    q: str = Query(default="", description="Cari kode saham, nama perusahaan, atau sektor"),
+    action_filter: str = Query(default="", description="Filter Big Acc, Acc, Neutral, Dist, Big Dist"),
+    investor_type: str = Query(default="ALL"),
+    limit: int = Query(default=100, ge=1, le=1000),
+    session: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    """
+    Return a browsable list of tickers (prioritizing those that already have captured Broksum data,
+    plus active master tickers) so users never need to memorize stock codes!
+    """
+    clauses = ["t.is_active = TRUE"]
+    params: dict[str, Any] = {"inv": investor_type, "lim": limit}
+
+    if q.strip():
+        params["q"] = f"%{q.strip()}%"
+        clauses.append(
+            "(t.ticker ILIKE :q OR t.company_name ILIKE :q OR t.sector ILIKE :q)"
+        )
+    if action_filter.strip():
+        params["act"] = action_filter.strip()
+        clauses.append("latest.bandar_action = :act")
+
+    where_sql = " AND ".join(clauses)
+    sql = text(
+        f"""
+        SELECT
+            t.ticker,
+            t.company_name,
+            t.sector,
+            t.is_lq45,
+            latest.trade_date::text AS latest_date,
+            COALESCE(latest.bandar_action, 'Belum Ditarik') AS bandar_action,
+            COALESCE(latest.bandar_score, 0)::float AS bandar_score,
+            COALESCE(latest.top3_net_val, 0)::float AS top3_net_val,
+            COALESCE(latest.total_buy_val, 0)::float AS total_buy_val
+        FROM public.tickers t
+        LEFT JOIN LATERAL (
+            SELECT m.trade_date, m.bandar_action, m.bandar_score, m.top3_net_val, m.total_buy_val
+            FROM public.broker_summary_meta m
+            WHERE m.ticker = t.ticker
+              AND m.investor_type = :inv
+            ORDER BY m.trade_date DESC
+            LIMIT 1
+        ) latest ON TRUE
+        WHERE {where_sql}
+        ORDER BY
+            (latest.trade_date IS NOT NULL) DESC,
+            latest.trade_date DESC NULLS LAST,
+            ABS(COALESCE(latest.top3_net_val, 0)) DESC,
+            t.is_lq45 DESC,
+            t.ticker ASC
+        LIMIT :lim
+        """
+    )
+    rows = (await session.execute(sql, params)).mappings().all()
+    return [dict(r) for r in rows]
+
+
 @router.get("/dates")
 async def get_captured_dates(
     ticker: str | None = Query(default=None),

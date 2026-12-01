@@ -1,0 +1,139 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: stockbit_postgres
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Makassar}
+      POSTGRES_USER: ${POSTGRES_USER:-stockbit_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-stockbit_secret_2026}
+      POSTGRES_DB: ${POSTGRES_DB:-stockbit_capture}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-stockbit_user} -d ${POSTGRES_DB:-stockbit_capture}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - stockbit_net
+
+  redis:
+    image: redis:7-alpine
+    container_name: stockbit_redis
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Makassar}
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - stockbit_net
+
+  backend-api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: stockbit_backend_api
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Makassar}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-stockbit_user}:${POSTGRES_PASSWORD:-stockbit_secret_2026}@postgres:5432/${POSTGRES_DB:-stockbit_capture}
+      REDIS_URL: redis://redis:6379/0
+      STOCKBIT_INITIAL_JWT: ${STOCKBIT_INITIAL_JWT:-}
+      APP_CONFIG_PATH: /app/config/config.yaml
+    volumes:
+      - ./config:/app/config
+      - ./data:/app/data
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    networks:
+      - stockbit_net
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: stockbit_scheduler_worker
+    restart: unless-stopped
+    command: ["python", "-m", "app.scheduler_runner"]
+    environment:
+      TZ: ${TZ:-Asia/Makassar}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-stockbit_user}:${POSTGRES_PASSWORD:-stockbit_secret_2026}@postgres:5432/${POSTGRES_DB:-stockbit_capture}
+      REDIS_URL: redis://redis:6379/0
+      APP_CONFIG_PATH: /app/config/config.yaml
+    volumes:
+      - ./config:/app/config
+      - ./data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - stockbit_net
+
+  auth-service:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile.playwright
+    container_name: stockbit_auth_playwright
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Makassar}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-stockbit_user}:${POSTGRES_PASSWORD:-stockbit_secret_2026}@postgres:5432/${POSTGRES_DB:-stockbit_capture}
+      REDIS_URL: redis://redis:6379/0
+      STOCKBIT_INITIAL_JWT: ${STOCKBIT_INITIAL_JWT:-}
+      AUTH_STATE_DIR: /app/data/auth_state
+    volumes:
+      - ./config:/app/config
+      - ./data/auth_state:/app/data/auth_state
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - stockbit_net
+
+  frontend-ui:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    container_name: stockbit_frontend_ui
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    depends_on:
+      backend-api:
+        condition: service_healthy
+    networks:
+      - stockbit_net
+
+volumes:
+  pg_data:
+  redis_data:
+
+networks:
+  stockbit_net:
+    driver: bridge

@@ -1,0 +1,52 @@
+timezone: "Asia/Makassar"
+
+stockbit:
+  base_api_url: "https://exodus.stockbit.com"
+  app_web_url: "https://stockbit.com"
+  request_timeout_sec: 15.0
+  rate_limit:
+    max_requests_per_second: 8
+    burst_size: 15
+    max_retries: 3
+
+broksum:
+  # Job 1: Jumlah hari bursa historis ke belakang (disimpan per tanggal harian)
+  default_historical_days: 30
+  # Job 2: Jadwal penutupan harian EOD (pasar tutup 17:15 WITA, data rilis ~18:00-19:00 WITA)
+  eod_cron_wita: "30 18 * * 1-5"
+  readiness_probe_tickers:
+    - "BBCA"
+    - "BBRI"
+    - "BMRI"
+    - "TLKM"
+    - "ASII"
+  readiness_retry_minutes: 10
+  readiness_max_hour_wita: 21
+  # Filter standar: Regular Market (bebas distorsi crossing Nego) + rincian Investor
+  market_types:
+    - "RG"
+  investor_types:
+    - "ALL"
+    - "FOREIGN"
+    - "DOMESTIC"
+  # Retensi data Broksum: "permanent" (akumulatif harian) | "staging_manual_truncate"
+  retention_mode: "permanent"
+
+orderbook:
+  # Sesuai arahan profesor di voice note: cukup 4-6 baris (bebas diatur 1-12 baris)
+  max_levels: 5
+  poll_interval_sec: 2.0
+  deduplicate_unchanged: true
+  # Cakupan saham Orderbook: "watchlist" (saham aktif pilihan) | "all_active" (seluruh emiten)
+  scope: "watchlist"
+  auto_schedule_enabled: true
+  sessions_wita:
+    session_1_start: "10:00"
+    session_1_end: "13:00"
+    session_2_start: "14:30"
+    session_2_end: "17:15"
+
+workers:
+  broksum_concurrency: 10
+  orderbook_concurrency: 15
+  db_batch_size: 200

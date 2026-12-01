@@ -90,44 +90,34 @@ export function WorkersPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-          Workers, Queue & Riwayat Job
-        </h1>
-        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-          Inspeksi eksekusi paralel per ticker serta fitur <strong>Resume Failed Tickers</strong> apabila terjadi gangguan jaringan atau sesi.
-        </p>
-      </div>
+      <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Jobs & Workers</h1>
 
       {toast && (
-        <div className="rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-800 dark:border-brand-500/30 dark:bg-brand-500/15 dark:text-brand-200">
+        <div className="rounded-xl border border-brand-200 bg-brand-50 px-4 py-2.5 text-sm text-brand-800 dark:border-brand-500/30 dark:bg-brand-500/15 dark:text-brand-200">
           {toast}
         </div>
       )}
 
-      {/* Job Runs Table */}
       <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-theme-xs dark:border-gray-800 dark:bg-gray-900">
-        <h2 className="text-base font-semibold text-gray-900 dark:text-white">
-          Daftar Eksekusi Job (`public.job_runs`)
-        </h2>
+        <h2 className="text-base font-semibold text-gray-900 dark:text-white">Riwayat Job</h2>
         <div className="mt-4">
           <DataTable caption="Riwayat eksekusi Job">
             <thead className="bg-gray-100 text-xs font-semibold text-gray-600 uppercase dark:bg-gray-800 dark:text-gray-300">
               <tr>
-                <th className="px-3 py-3">Tipe Job</th>
+                <th className="px-3 py-3">Tipe</th>
                 <th className="px-3 py-3">Status</th>
-                <th className="px-3 py-3">Trigger</th>
+                <th className="px-3 py-3">Sumber</th>
                 <th className="px-3 py-3 text-right">Total</th>
-                <th className="px-3 py-3 text-right">Sukses / 0-Trade / Gagal</th>
-                <th className="px-3 py-3">Waktu Mulai</th>
-                <th className="px-3 py-3 text-right">Kontrol</th>
+                <th className="px-3 py-3 text-right">Sukses / Kosong / Gagal</th>
+                <th className="px-3 py-3">Mulai</th>
+                <th className="px-3 py-3 text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 bg-white dark:divide-gray-800 dark:bg-gray-900">
               {jobs.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-gray-400">
-                    Belum ada riwayat job.
+                    Belum ada riwayat job
                   </td>
                 </tr>
               ) : (
@@ -174,7 +164,6 @@ export function WorkersPage() {
                           <button
                             type="button"
                             onClick={() => handleResume(j.id)}
-                            title="Resume Failed Tickers"
                             className="inline-flex items-center gap-1 rounded-lg bg-brand-500 px-2.5 py-1 text-xs font-medium text-white hover:bg-brand-600"
                           >
                             <RotateCcw className="h-3 w-3" />
@@ -185,7 +174,6 @@ export function WorkersPage() {
                           <button
                             type="button"
                             onClick={() => handleCancel(j.id)}
-                            title="Cancel Job"
                             className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-red-700"
                           >
                             <Ban className="h-3 w-3" />
@@ -202,11 +190,10 @@ export function WorkersPage() {
         </div>
       </div>
 
-      {/* Detailed Task Logs per Ticker */}
       <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-theme-xs dark:border-gray-800 dark:bg-gray-900">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-base font-semibold text-gray-900 dark:text-white">
-            Rincian Log Eksekusi Ticker (`public.job_task_logs`)
+            Detail Task Emiten
           </h2>
           <select
             value={statusFilter}
@@ -221,22 +208,22 @@ export function WorkersPage() {
         </div>
 
         <div className="mt-4">
-          <DataTable caption="Log eksekusi per ticker">
+          <DataTable caption="Log eksekusi per emiten">
             <thead className="bg-gray-100 text-xs font-semibold text-gray-600 uppercase dark:bg-gray-800 dark:text-gray-300">
               <tr>
-                <th className="px-3 py-2.5">Ticker</th>
-                <th className="px-3 py-2.5">Tanggal Target</th>
+                <th className="px-3 py-2.5">Emiten</th>
+                <th className="px-3 py-2.5">Tanggal</th>
                 <th className="px-3 py-2.5">Status</th>
                 <th className="px-3 py-2.5 text-right">Baris</th>
                 <th className="px-3 py-2.5 text-right">Durasi</th>
-                <th className="px-3 py-2.5">Pesan / Error</th>
+                <th className="px-3 py-2.5">Keterangan</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 bg-white dark:divide-gray-800 dark:bg-gray-900">
               {taskLogs.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-8 text-center text-xs text-gray-400">
-                    Pilih salah satu baris Job di atas untuk melihat rincian per ticker.
+                    Pilih job di atas untuk melihat detail
                   </td>
                 </tr>
               ) : (

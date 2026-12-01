@@ -379,7 +379,7 @@ async def export_broksum_csv(
 
 @router.post("/truncate")
 async def truncate_broksum_staging(session: AsyncSession = Depends(get_db)) -> dict[str, Any]:
-    """Optional safeguard when professor requests staging cleanup after data consumption."""
+    """Truncate Broker Summary staging tables."""
     await session.execute(
         text("TRUNCATE TABLE public.broker_summary_daily, public.broker_summary_meta RESTART IDENTITY")
     )

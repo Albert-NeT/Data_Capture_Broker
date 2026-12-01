@@ -59,7 +59,6 @@ class OrderbookSessionsWita(BaseModel):
 
 
 class OrderbookConfig(BaseModel):
-    # Sesuai arahan profesor di voice note: cukup 4-6 baris, dibuat dinamis (1-12 baris)
     max_levels: int = Field(default=5, ge=1, le=12)
     poll_interval_sec: float = Field(default=2.0, ge=0.5, le=60.0)
     deduplicate_unchanged: bool = True

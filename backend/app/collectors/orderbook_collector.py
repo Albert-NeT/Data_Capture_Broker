@@ -1,8 +1,8 @@
 """
 Dynamic Orderbook Collector & Per-Ticker Table Lifecycle Manager.
 
-Implements every requirement from Professor's voice note:
-1. Configurable row depth (`max_levels`, default 5 rows within 4-6 row target, range 1-12).
+Key features:
+1. Configurable row depth (`max_levels`, default 5 rows, range 1-12).
 2. Isolated per-ticker tables (`orderbook.ob_<ticker>`) so downstream TRUNCATE never collides
    with concurrent worker inserts on other tickers.
 3. Redis per-ticker pause lock (`<80ms` drain) before `TRUNCATE TABLE orderbook.ob_<ticker>`.

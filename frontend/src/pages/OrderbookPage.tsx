@@ -111,13 +111,13 @@ export function OrderbookPage() {
       await loadSnapshot(selectedTicker, true);
       setToast(
         action === "start"
-          ? `Live Orderbook dimulai (${maxLevels} baris).`
+          ? `Live stream aktif (${maxLevels} baris).`
           : action === "stop"
-            ? "Live Orderbook dihentikan."
-            : `Snapshot 1x selesai diambil (${maxLevels} baris).`
+            ? "Live stream dihentikan."
+            : "Snapshot berhasil diambil."
       );
     } catch (err) {
-      setToast(err instanceof Error ? err.message : "Gagal mengeksekusi kontrol Orderbook");
+      setToast(err instanceof Error ? err.message : "Gagal menjalankan aksi");
     }
   };
 
@@ -127,16 +127,11 @@ export function OrderbookPage() {
       method: "PUT",
       body: JSON.stringify({ orderbook_max_levels: lv }),
     });
-    setToast(`Kedalaman baris Orderbook disimpan ke config.yaml: ${lv} baris.`);
   };
 
   const handleApplyScope = async (preset: "lq45" | "all") => {
     await apiFetch(`/api/orderbook/watchlist/preset?preset=${preset}`, { method: "POST" });
-    setToast(
-      preset === "lq45"
-        ? "Watchlist Orderbook diset ke saham unggulan LQ45."
-        : "Watchlist Orderbook diset ke seluruh emiten aktif."
-    );
+    setToast(preset === "lq45" ? "Watchlist: LQ45" : "Watchlist: Semua Emiten");
     await loadStatus();
   };
 
@@ -144,10 +139,10 @@ export function OrderbookPage() {
     if (!truncateTarget) return;
     if (truncateTarget === "__ALL__") {
       await apiFetch("/api/orderbook/truncate-all", { method: "POST" });
-      setToast("Seluruh tabel orderbook.ob_<ticker> berhasil di-truncate secara aman.");
+      setToast("Seluruh tabel Orderbook dikosongkan.");
     } else {
       await apiFetch(`/api/orderbook/truncate/${truncateTarget}`, { method: "POST" });
-      setToast(`Tabel orderbook.ob_${truncateTarget.toLowerCase()} berhasil di-truncate.`);
+      setToast(`Tabel ${truncateTarget} dikosongkan.`);
     }
     setTruncateTarget(null);
     await loadStatus();
@@ -171,136 +166,125 @@ export function OrderbookPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-          Orderbook Capture & Per-Ticker Table Manager
-        </h1>
-        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-          Sesuai arahan profesor: kedalaman baris dinamis (ideal 4–6 baris di file setting) dan skema{" "}
-          <code>orderbook.ob_&lt;ticker&gt;</code> agar <code>TRUNCATE</code> bebas tabrakan dengan proses inject.
-        </p>
-      </div>
+      <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Orderbook</h1>
 
       {toast && (
-        <div className="flex items-center justify-between rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-800 dark:border-brand-500/30 dark:bg-brand-500/15 dark:text-brand-200">
+        <div className="flex items-center justify-between rounded-xl border border-brand-200 bg-brand-50 px-4 py-2.5 text-sm text-brand-800 dark:border-brand-500/30 dark:bg-brand-500/15 dark:text-brand-200">
           <span>{toast}</span>
-          <button type="button" onClick={() => setToast(null)} className="text-xs font-semibold underline">
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="text-xs font-semibold underline"
+          >
             Tutup
           </button>
         </div>
       )}
 
-      {/* Dynamic Row Depth & Session Control Card */}
+      {/* Control Bar */}
       <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-theme-xs dark:border-gray-800 dark:bg-gray-900">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-2">
-            <div className="text-xs font-semibold tracking-wide text-gray-500 uppercase">
-              Pengaturan Jumlah Baris Orderbook (File Config & Runtime)
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {[3, 4, 5, 6, 10].map((lv) => (
-                <button
-                  key={lv}
-                  type="button"
-                  onClick={() => handleDepthPreset(lv)}
-                  className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                    maxLevels === lv
-                      ? "bg-brand-500 text-white shadow-theme-xs"
-                      : "border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
-                  }`}
-                >
-                  {lv} Baris {lv >= 4 && lv <= 6 ? "★" : ""}
-                </button>
-              ))}
-              <input
-                type="number"
-                min={1}
-                max={12}
-                value={maxLevels}
-                onChange={(e) => handleDepthPreset(Number(e.target.value))}
-                aria-label="Custom jumlah baris Orderbook"
-                className="w-18 rounded-xl border border-gray-300 bg-white px-2.5 py-1.5 text-center text-sm font-semibold dark:border-gray-700 dark:bg-gray-800"
-              />
-            </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="mr-1 text-xs font-medium text-gray-500">Baris:</span>
+            {[3, 4, 5, 6, 10].map((lv) => (
+              <button
+                key={lv}
+                type="button"
+                onClick={() => handleDepthPreset(lv)}
+                className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                  maxLevels === lv
+                    ? "bg-brand-500 text-white shadow-theme-xs"
+                    : "border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
+                }`}
+              >
+                {lv}
+              </button>
+            ))}
+            <input
+              type="number"
+              min={1}
+              max={12}
+              value={maxLevels}
+              onChange={(e) => handleDepthPreset(Number(e.target.value))}
+              aria-label="Jumlah baris Orderbook"
+              className="w-16 rounded-xl border border-gray-300 bg-white px-2.5 py-1.5 text-center text-xs font-semibold dark:border-gray-700 dark:bg-gray-800"
+            />
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <label className="mr-2 flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
+            <label className="mr-1 flex items-center gap-1.5 text-xs text-gray-500">
               <input
                 type="checkbox"
                 checked={allowSim}
                 onChange={(e) => setAllowSim(e.target.checked)}
                 className="rounded"
               />
-              <span>Simulasi Demo bila tanpa JWT</span>
+              <span>Mode Demo</span>
             </label>
 
             <button
               type="button"
               onClick={() => handleControl("capture_once")}
-              className="inline-flex items-center gap-2 rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-gray-300 bg-white px-3.5 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
             >
               <Camera className="h-4 w-4" />
-              <span>Capture 1x</span>
+              <span>Ambil 1x</span>
             </button>
 
             {status?.engine.is_running ? (
               <button
                 type="button"
                 onClick={() => handleControl("stop")}
-                className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-red-700"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700"
               >
                 <Pause className="h-4 w-4" />
-                <span>Stop Live</span>
+                <span>Stop</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={() => handleControl("start")}
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-700"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
               >
                 <Play className="h-4 w-4" />
-                <span>Start Live Stream</span>
+                <span>Mulai Live</span>
               </button>
             )}
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-3 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-3 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">
           <div>
-            Siklus Poller: <strong>{formatInt(status?.engine.cycles)}</strong> | Snapshot Tersimpan:{" "}
-            <strong>{formatInt(status?.engine.rows_inserted)}</strong> | Deduplikasi Di-skip:{" "}
+            Siklus: <strong>{formatInt(status?.engine.cycles)}</strong> • Tersimpan:{" "}
+            <strong>{formatInt(status?.engine.rows_inserted)}</strong> • Dilewati:{" "}
             <strong>{formatInt(status?.engine.dedup_skipped)}</strong>
           </div>
           <div className="flex gap-2">
             <button
               type="button"
               onClick={() => handleApplyScope("lq45")}
-              className="underline hover:text-brand-500"
+              className="hover:text-brand-500 hover:underline"
             >
-              Set Watchlist = LQ45
+              Watchlist LQ45
             </button>
             <span>•</span>
             <button
               type="button"
               onClick={() => handleApplyScope("all")}
-              className="underline hover:text-brand-500"
+              className="hover:text-brand-500 hover:underline"
             >
-              Set Watchlist = Seluruh Emiten
+              Semua Emiten
             </button>
           </div>
         </div>
       </div>
 
-      {/* Main Grid: Stockbit Orderbook Card (Left) + Per-Ticker Table Manager (Right) */}
+      {/* Orderbook Card + Table Manager */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Live Orderbook Viewer (Matching Screenshot 2) */}
         <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-theme-xs lg:col-span-6 dark:border-gray-800 dark:bg-gray-900">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <h2 className="text-lg font-bold text-gray-900 dark:text-white">
-                ORDERBOOK — {selectedTicker}
-              </h2>
+              <h2 className="text-lg font-bold text-gray-900 dark:text-white">{selectedTicker}</h2>
               <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400">
                 {snapshot?.depth_captured ?? maxLevels} Baris
               </span>
@@ -332,7 +316,6 @@ export function OrderbookPage() {
             )}
           </div>
 
-          {/* OHLC + ARA/ARB + Lot/Val/Avg Header Grid */}
           <div className="mt-4 grid grid-cols-3 gap-x-4 gap-y-2 rounded-xl bg-gray-50 p-3.5 text-xs dark:bg-gray-800/60">
             <div className="flex justify-between">
               <span className="text-gray-500">Open</span>
@@ -404,8 +387,7 @@ export function OrderbookPage() {
                 {!snapshot ? (
                   <tr>
                     <td colSpan={6} className="py-10 text-center text-xs text-gray-400">
-                      Belum ada rekaman Orderbook untuk {selectedTicker}. Klik <strong>Capture 1x</strong> atau{" "}
-                      <strong>Start Live Stream</strong>.
+                      Belum ada data untuk {selectedTicker}
                     </td>
                   </tr>
                 ) : (
@@ -459,7 +441,9 @@ export function OrderbookPage() {
               {snapshot && (
                 <tfoot className="border-t-2 border-gray-200 bg-gray-50 text-xs font-bold dark:border-gray-700 dark:bg-gray-800/80">
                   <tr>
-                    <td className="px-2.5 py-2.5 text-center">{formatInt(totBid ? snapshot.total_bid_freq : 0)}</td>
+                    <td className="px-2.5 py-2.5 text-center">
+                      {formatInt(totBid ? snapshot.total_bid_freq : 0)}
+                    </td>
                     <td className="px-2.5 py-2.5 text-right">{formatInt(totBid)}</td>
                     <td colSpan={2} className="px-3 py-2.5">
                       <div className="flex h-2 w-full overflow-hidden rounded-full bg-purple-500">
@@ -467,7 +451,9 @@ export function OrderbookPage() {
                       </div>
                     </td>
                     <td className="px-2.5 py-2.5 text-left">{formatInt(totAsk)}</td>
-                    <td className="px-2.5 py-2.5 text-center">{formatInt(totAsk ? snapshot.total_ask_freq : 0)}</td>
+                    <td className="px-2.5 py-2.5 text-center">
+                      {formatInt(totAsk ? snapshot.total_ask_freq : 0)}
+                    </td>
                   </tr>
                 </tfoot>
               )}
@@ -475,17 +461,9 @@ export function OrderbookPage() {
           </div>
         </div>
 
-        {/* Per-Ticker Table Manager (`orderbook.ob_<ticker>`) */}
         <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-theme-xs lg:col-span-6 dark:border-gray-800 dark:bg-gray-900">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-semibold text-gray-900 dark:text-white">
-                Manajer Tabel Per-Ticker (<code>orderbook.ob_*</code>)
-              </h2>
-              <p className="text-xs text-gray-500 dark:text-gray-400">
-                Isolasi per saham memastikan proses <code>TRUNCATE</code> tidak pernah memblokir saham lain.
-              </p>
-            </div>
+            <h2 className="text-base font-semibold text-gray-900 dark:text-white">Tabel Emiten</h2>
             {(status?.tables.length ?? 0) > 0 && (
               <button
                 type="button"
@@ -493,19 +471,19 @@ export function OrderbookPage() {
                 className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:text-red-400"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                <span>Truncate Semua</span>
+                <span>Kosongkan Semua</span>
               </button>
             )}
           </div>
 
           <div className="mt-4">
-            <DataTable caption="Daftar tabel dinamis Orderbook per ticker">
+            <DataTable caption="Daftar tabel Orderbook">
               <thead className="bg-gray-100 text-xs font-semibold text-gray-600 uppercase dark:bg-gray-800 dark:text-gray-300">
                 <tr>
-                  <th className="px-3 py-2.5">Tabel PostgreSQL</th>
+                  <th className="px-3 py-2.5">Emiten</th>
                   <th className="px-3 py-2.5 text-right">Baris</th>
                   <th className="px-3 py-2.5 text-right">Ukuran</th>
-                  <th className="px-3 py-2.5">Update Terakhir</th>
+                  <th className="px-3 py-2.5">Update</th>
                   <th className="px-3 py-2.5 text-right">Aksi</th>
                 </tr>
               </thead>
@@ -513,7 +491,7 @@ export function OrderbookPage() {
                 {(status?.tables.length ?? 0) === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-10 text-center text-xs text-gray-400">
-                      Tabel dinamis akan otomatis dibuat saat Orderbook mulai merekam.
+                      Belum ada tabel terekam
                     </td>
                   </tr>
                 ) : (
@@ -523,9 +501,9 @@ export function OrderbookPage() {
                         <button
                           type="button"
                           onClick={() => setSelectedTicker(tb.ticker)}
-                          className="font-mono text-xs font-semibold text-brand-600 hover:underline dark:text-brand-400"
+                          className="text-xs font-bold text-brand-600 hover:underline dark:text-brand-400"
                         >
-                          {tb.table_name}
+                          {tb.ticker}
                         </button>
                       </td>
                       <td className="px-3 py-2.5 text-right font-semibold">
@@ -549,7 +527,7 @@ export function OrderbookPage() {
                           <button
                             type="button"
                             onClick={() => setTruncateTarget(tb.ticker)}
-                            title={`Truncate ${tb.table_name}`}
+                            title={`Kosongkan ${tb.ticker}`}
                             className="rounded-lg border border-red-200 p-1.5 text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:text-red-400"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -569,11 +547,11 @@ export function OrderbookPage() {
         open={truncateTarget !== null}
         title={
           truncateTarget === "__ALL__"
-            ? "Truncate Seluruh Tabel Orderbook?"
-            : `Truncate Tabel orderbook.ob_${truncateTarget?.toLowerCase()}?`
+            ? "Kosongkan Seluruh Tabel Orderbook?"
+            : `Kosongkan Tabel ${truncateTarget}?`
         }
-        description="Data snapshot pada tabel target akan dikosongkan menggunakan Redis Pause Lock (<80ms) sehingga tidak mengganggu worker saham lainnya."
-        confirmLabel="Ya, Truncate Tabel"
+        description="Data Orderbook pada tabel yang dipilih akan dihapus permanen."
+        confirmLabel="Kosongkan"
         onConfirm={executeTruncate}
         onClose={() => setTruncateTarget(null)}
       />

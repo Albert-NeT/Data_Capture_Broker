@@ -13,15 +13,6 @@ interface AuthStatusResp {
     expires_at: string | null;
     remaining_seconds: number | null;
   };
-  history: {
-    id: number;
-    source: string;
-    account_label: string | null;
-    token_preview: string;
-    expires_at: string | null;
-    is_valid: boolean;
-    created_at: string;
-  }[];
 }
 
 interface RuntimeSettings {
@@ -50,7 +41,7 @@ interface RuntimeSettings {
 export function SettingsPage() {
   const [auth, setAuth] = useState<AuthStatusResp | null>(null);
   const [jwtInput, setJwtInput] = useState("");
-  const [accountLabel, setAccountLabel] = useState("Stockbit Researcher");
+  const [accountLabel, setAccountLabel] = useState("Stockbit Session");
 
   const [histDays, setHistDays] = useState(30);
   const [eodCron, setEodCron] = useState("30 18 * * 1-5");
@@ -100,7 +91,7 @@ export function SettingsPage() {
       setJwtInput("");
       await loadAll();
     } catch (err) {
-      setToast(err instanceof Error ? err.message : "Token JWT tidak valid");
+      setToast(err instanceof Error ? err.message : "Token tidak valid");
     }
   };
 
@@ -125,38 +116,30 @@ export function SettingsPage() {
         max_requests_per_second: rateLimitRps,
       }),
     });
-    setToast("Konfigurasi berhasil disimpan ke config.yaml dan PostgreSQL.");
+    setToast("Pengaturan disimpan.");
     await loadAll();
   };
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-            Auth JWT Stockbit & Pengaturan Sistem (<code>config.yaml</code>)
-          </h1>
-          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-            Kelola sesi Bearer Token Playwright serta parameter dinamis sesuai instruksi profesor.
-          </p>
-        </div>
+        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Settings</h1>
         <TriStateThemeControl />
       </div>
 
       {toast && (
-        <div className="rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-800 dark:border-brand-500/30 dark:bg-brand-500/15 dark:text-brand-200">
+        <div className="rounded-xl border border-brand-200 bg-brand-50 px-4 py-2.5 text-sm text-brand-800 dark:border-brand-500/30 dark:bg-brand-500/15 dark:text-brand-200">
           {toast}
         </div>
       )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        {/* JWT Token Capture & Paste Card */}
         <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-theme-xs dark:border-gray-800 dark:bg-gray-900">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2">
               <KeyRound className="h-5 w-5 text-brand-500" />
               <h2 className="text-base font-semibold text-gray-900 dark:text-white">
-                Sesi Bearer Token JWT Stockbit
+                Sesi Token Stockbit
               </h2>
             </div>
             <button
@@ -165,13 +148,13 @@ export function SettingsPage() {
               className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 px-3 py-1.5 text-xs font-medium hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              <span>Playwright Refresh</span>
+              <span>Auto Refresh</span>
             </button>
           </div>
 
-          <div className="mt-4 rounded-xl bg-gray-50 p-4 text-xs space-y-1.5 dark:bg-gray-800/60">
+          <div className="mt-4 space-y-1.5 rounded-xl bg-gray-50 p-4 text-xs dark:bg-gray-800/60">
             <div className="flex justify-between">
-              <span className="text-gray-500">Status Sesi:</span>
+              <span className="text-gray-500">Status</span>
               <strong
                 className={
                   auth?.current.is_valid
@@ -179,32 +162,30 @@ export function SettingsPage() {
                     : "text-amber-600 dark:text-amber-400"
                 }
               >
-                {auth?.current.is_valid ? "AKTIF & VALID" : "BELUM AKTIF / EXPIRED"}
+                {auth?.current.is_valid ? "Aktif" : "Tidak Aktif"}
               </strong>
             </div>
             <div className="flex justify-between">
-              <span className="text-gray-500">Akun / Label:</span>
+              <span className="text-gray-500">Akun</span>
               <strong>{auth?.current.account_label ?? "-"}</strong>
             </div>
             <div className="flex justify-between">
-              <span className="text-gray-500">Token Preview:</span>
+              <span className="text-gray-500">Token</span>
               <code className="font-mono">{auth?.current.token_preview ?? "-"}</code>
             </div>
             <div className="flex justify-between">
-              <span className="text-gray-500">Sisa Masa Aktif (`exp`):</span>
+              <span className="text-gray-500">Sisa Aktif</span>
               <strong>{formatDurationSeconds(auth?.current.remaining_seconds)}</strong>
             </div>
             <div className="flex justify-between">
-              <span className="text-gray-500">Waktu Kedaluwarsa:</span>
+              <span className="text-gray-500">Kedaluwarsa</span>
               <span>{formatWitaTime(auth?.current.expires_at)}</span>
             </div>
           </div>
 
           <form onSubmit={handleSaveToken} className="mt-5 space-y-3">
             <div>
-              <label className="block text-xs font-medium text-gray-600 dark:text-gray-400">
-                Label Sesi
-              </label>
+              <label className="block text-xs text-gray-500">Label</label>
               <input
                 type="text"
                 value={accountLabel}
@@ -213,44 +194,36 @@ export function SettingsPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-600 dark:text-gray-400">
-                Paste JWT Bearer Token Stockbit (`eyJ...`)
-              </label>
+              <label className="block text-xs text-gray-500">Bearer Token</label>
               <textarea
                 rows={3}
                 required
-                placeholder="eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9..."
+                placeholder="eyJ..."
                 value={jwtInput}
                 onChange={(e) => setJwtInput(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-gray-300 bg-white p-3 font-mono text-xs dark:border-gray-700 dark:bg-gray-800"
               />
             </div>
-            <p className="text-[11px] text-gray-500 dark:text-gray-400">
-              Tip: Anda juga dapat menjalankan <code>python scripts/login_stockbit.py</code> di host untuk menyimpan sesi otomatis Playwright ke <code>data/auth_state/</code>.
-            </p>
             <button
               type="submit"
               className="w-full rounded-xl bg-brand-500 py-2.5 text-sm font-medium text-white transition hover:bg-brand-600"
             >
-              Validasi & Simpan Token JWT
+              Simpan Token
             </button>
           </form>
         </div>
 
-        {/* Dynamic Configuration Form (`config.yaml` + DB) */}
         <form
           onSubmit={handleSaveSettings}
-          className="rounded-2xl border border-gray-200 bg-white p-6 shadow-theme-xs space-y-4 dark:border-gray-800 dark:bg-gray-900"
+          className="space-y-4 rounded-2xl border border-gray-200 bg-white p-6 shadow-theme-xs dark:border-gray-800 dark:bg-gray-900"
         >
           <h2 className="text-base font-semibold text-gray-900 dark:text-white">
-            Konfigurasi Operasional (<code>config/config.yaml</code>)
+            Parameter Sistem
           </h2>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-medium text-gray-600 dark:text-gray-400">
-                Orderbook Max Levels (Rekomendasi: 4–6 Baris)
-              </label>
+              <label className="block text-xs text-gray-500">Baris Orderbook (1–12)</label>
               <input
                 type="number"
                 min={1}
@@ -262,9 +235,7 @@ export function SettingsPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-gray-600 dark:text-gray-400">
-                Interval Poll Orderbook (Detik)
-              </label>
+              <label className="block text-xs text-gray-500">Interval Orderbook (Detik)</label>
               <input
                 type="number"
                 step="0.5"
@@ -277,9 +248,7 @@ export function SettingsPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-gray-600 dark:text-gray-400">
-                Default Historis Broksum (`x` Hari)
-              </label>
+              <label className="block text-xs text-gray-500">Default Hari Historis</label>
               <input
                 type="number"
                 min={1}
@@ -291,9 +260,7 @@ export function SettingsPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-gray-600 dark:text-gray-400">
-                Jadwal Cron EOD (WITA)
-              </label>
+              <label className="block text-xs text-gray-500">Jadwal Cron EOD (WITA)</label>
               <input
                 type="text"
                 value={eodCron}
@@ -303,9 +270,7 @@ export function SettingsPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-gray-600 dark:text-gray-400">
-                Worker Concurrency (Broksum)
-              </label>
+              <label className="block text-xs text-gray-500">Worker Broksum</label>
               <input
                 type="number"
                 min={1}
@@ -317,9 +282,7 @@ export function SettingsPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-gray-600 dark:text-gray-400">
-                Worker Concurrency (Orderbook)
-              </label>
+              <label className="block text-xs text-gray-500">Worker Orderbook</label>
               <input
                 type="number"
                 min={1}
@@ -331,9 +294,7 @@ export function SettingsPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-gray-600 dark:text-gray-400">
-                Batas Rate-Limit Global (Req / Detik)
-              </label>
+              <label className="block text-xs text-gray-500">Batas Request / Detik</label>
               <input
                 type="number"
                 min={1}
@@ -345,16 +306,14 @@ export function SettingsPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-gray-600 dark:text-gray-400">
-                Mode Retensi Data Broksum
-              </label>
+              <label className="block text-xs text-gray-500">Mode Penyimpanan</label>
               <select
                 value={retention}
                 onChange={(e) => setRetention(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800"
               >
-                <option value="permanent">Permanent (Akumulatif Harian)</option>
-                <option value="staging_manual_truncate">Staging (Truncate Setelah Ekstrak)</option>
+                <option value="permanent">Permanen</option>
+                <option value="staging_manual_truncate">Staging</option>
               </select>
             </div>
           </div>
@@ -366,7 +325,7 @@ export function SettingsPage() {
               onChange={(e) => setObDedup(e.target.checked)}
               className="rounded"
             />
-            <span>Aktifkan Deduplikasi Hash Orderbook (Hemat storage saat antrean tidak bergerak)</span>
+            <span>Lewati snapshot Orderbook yang tidak berubah</span>
           </label>
 
           <button
@@ -374,7 +333,7 @@ export function SettingsPage() {
             className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-sm font-medium text-white transition hover:bg-emerald-700"
           >
             <Save className="h-4 w-4" />
-            <span>Simpan Perubahan ke Config & Database</span>
+            <span>Simpan Pengaturan</span>
           </button>
         </form>
       </div>

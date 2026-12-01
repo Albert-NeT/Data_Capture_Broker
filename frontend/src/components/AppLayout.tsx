@@ -31,11 +31,11 @@ interface AppLayoutProps {
 }
 
 const NAV_ITEMS = [
-  { to: "/", label: "Overview Monitor", icon: LayoutDashboard },
+  { to: "/", label: "Dashboard", icon: LayoutDashboard },
   { to: "/broksum", label: "Broker Summary", icon: BarChart3 },
-  { to: "/orderbook", label: "Orderbook Capture", icon: BookOpen },
-  { to: "/workers", label: "Workers & Job Logs", icon: Cpu },
-  { to: "/settings", label: "Auth JWT & Settings", icon: KeyRound },
+  { to: "/orderbook", label: "Orderbook", icon: BookOpen },
+  { to: "/workers", label: "Jobs & Workers", icon: Cpu },
+  { to: "/settings", label: "Settings", icon: KeyRound },
 ];
 
 export function AppLayout({ children, wsConnected }: AppLayoutProps) {
@@ -82,7 +82,6 @@ export function AppLayout({ children, wsConnected }: AppLayoutProps) {
 
   return (
     <div className="flex min-h-screen bg-gray-50 dark:bg-gray-950">
-      {/* Mobile Sidebar Overlay */}
       {sidebarOpen && (
         <div
           onClick={() => setSidebarOpen(false)}
@@ -90,24 +89,21 @@ export function AppLayout({ children, wsConnected }: AppLayoutProps) {
         />
       )}
 
-      {/* Left Sidebar (TailAdmin Style) */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-72 flex-col border-r border-gray-200 bg-white transition-transform duration-200 dark:border-gray-800 dark:bg-gray-900 lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-gray-200 bg-white transition-transform duration-200 dark:border-gray-800 dark:bg-gray-900 lg:static lg:translate-x-0 ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <div className="flex h-18 items-center justify-between border-b border-gray-100 px-6 py-4 dark:border-gray-800">
+        <div className="flex h-16 items-center justify-between border-b border-gray-100 px-5 dark:border-gray-800">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-500 text-white shadow-theme-xs">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-500 text-white shadow-theme-xs">
               <Activity className="h-5 w-5" />
             </div>
             <div>
               <div className="text-base font-bold tracking-tight text-gray-900 dark:text-white">
                 IDXCapture
               </div>
-              <div className="text-xs text-gray-500 dark:text-gray-400">
-                Stockbit Broksum & OB
-              </div>
+              <div className="text-[11px] text-gray-500 dark:text-gray-400">Market Data Engine</div>
             </div>
           </div>
           <button
@@ -120,10 +116,10 @@ export function AppLayout({ children, wsConnected }: AppLayoutProps) {
           </button>
         </div>
 
-        <div className="px-4 pt-5 pb-2 text-xs font-semibold tracking-wider text-gray-400 uppercase">
-          Menu Utama
+        <div className="px-4 pt-5 pb-2 text-[11px] font-semibold tracking-wider text-gray-400 uppercase">
+          Menu
         </div>
-        <nav className="flex-1 space-y-1.5 px-4">
+        <nav className="flex-1 space-y-1 px-3">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             return (
@@ -147,21 +143,19 @@ export function AppLayout({ children, wsConnected }: AppLayoutProps) {
           })}
         </nav>
 
-        <div className="m-4 rounded-2xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-800 dark:bg-gray-800/50">
-          <div className="text-xs font-semibold text-gray-800 dark:text-gray-200">
-            Jadwal Otomatis Profesor
+        <div className="m-3 rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-3 text-xs text-gray-500 dark:border-gray-800 dark:bg-gray-800/40 dark:text-gray-400">
+          <div className="flex justify-between">
+            <span>EOD Schedule</span>
+            <strong className="text-gray-800 dark:text-gray-200">18:30 WITA</strong>
           </div>
-          <p className="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-            • Broksum EOD: <strong className="text-gray-700 dark:text-gray-200">18:30 WITA</strong>
-            <br />• Orderbook Depth: <strong className="text-gray-700 dark:text-gray-200">4–6 Baris</strong>
-            <br />• Engine: <strong className="text-gray-700 dark:text-gray-200">PostgreSQL 16 + Redis</strong>
-          </p>
+          <div className="mt-1 flex justify-between">
+            <span>Storage</span>
+            <strong className="text-gray-800 dark:text-gray-200">PostgreSQL + Redis</strong>
+          </div>
         </div>
       </aside>
 
-      {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top Header */}
         <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-gray-200 bg-white/95 px-4 backdrop-blur sm:px-6 dark:border-gray-800 dark:bg-gray-900/95">
           <div className="flex items-center gap-3">
             <button
@@ -178,7 +172,6 @@ export function AppLayout({ children, wsConnected }: AppLayoutProps) {
           </div>
 
           <div className="flex items-center gap-2.5 sm:gap-3">
-            {/* JWT Pill */}
             <NavLink
               to="/settings"
               className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition ${
@@ -195,12 +188,11 @@ export function AppLayout({ children, wsConnected }: AppLayoutProps) {
               ) : (
                 <>
                   <ShieldAlert className="h-3.5 w-3.5" />
-                  <span>JWT Belum Diset</span>
+                  <span>JWT Offline</span>
                 </>
               )}
             </NavLink>
 
-            {/* Live WS Pill */}
             <div
               className={`hidden items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium md:flex ${
                 wsConnected
@@ -209,7 +201,7 @@ export function AppLayout({ children, wsConnected }: AppLayoutProps) {
               }`}
             >
               {wsConnected ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
-              <span>{wsConnected ? "Live Stream" : "Reconnecting"}</span>
+              <span>{wsConnected ? "Connected" : "Offline"}</span>
             </div>
 
             <HeaderThemeToggle />

@@ -46,7 +46,7 @@ async def _is_job_cancelled(job_run_id: uuid.UUID) -> bool:
 async def check_eod_data_readiness(target_date: date, allow_simulation: bool = False) -> bool:
     """
     Verify whether Stockbit has published closing Broker Summary data for `target_date`.
-    Professor note: IDX closes at 17:15 WITA, but Broksum typically appears around 18:00-19:00 WITA.
+    IDX closes at 17:15 WITA, and closing Broksum typically stabilizes around 18:00-19:00 WITA.
     """
     probe_tickers = settings.broksum.readiness_probe_tickers or ["BBCA", "BBRI", "BMRI"]
     ready_hits = 0

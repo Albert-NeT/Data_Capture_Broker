@@ -215,8 +215,7 @@ def normalize_broksum_payload(raw_json: dict[str, Any]) -> dict[str, Any]:
 
 def normalize_orderbook_payload(raw_json: dict[str, Any], max_levels: int = 5) -> dict[str, Any]:
     """
-    Normalize Stockbit Orderbook JSON and slice Bid/Ask strictly to `max_levels` rows
-    (default 5 rows per professor's 4-6 rows instruction, configurable 1-12).
+    Normalize Stockbit Orderbook JSON and slice Bid/Ask strictly to `max_levels` rows (1-12).
     """
     max_levels = max(1, min(12, int(max_levels)))
     data = raw_json.get("data") if isinstance(raw_json, dict) else raw_json

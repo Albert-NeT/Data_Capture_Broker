@@ -250,30 +250,35 @@ def normalize_orderbook_payload(raw_json: dict[str, Any], max_levels: int = 5) -
     bid_summary = total_bid_info.get("bid") or {}
     ask_summary = total_bid_info.get("offer") or {}
 
-    total_bid_lot = _to_int(
-        data.get("total_bid_lot")
-        or (
-            _to_int(bid_summary.get("lot"))
-            if "lot" in bid_summary
-            else _to_int(bid_summary.get("volume", 0)) // 100
-        )
-    ) or sum(lv["bid_lot"] for lv in levels)
+    # Note: Stockbit `total_bid_offer.bid.raw_lot` / `lot` is reported in shares (1 lot = 100 shares)
+    raw_bid_shares = _to_int(bid_summary.get("raw_lot") or bid_summary.get("lot"))
+    raw_ask_shares = _to_int(ask_summary.get("raw_lot") or ask_summary.get("lot"))
 
-    total_ask_lot = _to_int(
-        data.get("total_ask_lot")
-        or (
-            _to_int(ask_summary.get("lot"))
-            if "lot" in ask_summary
-            else _to_int(ask_summary.get("volume", 0)) // 100
-        )
-    ) or sum(lv["ask_lot"] for lv in levels)
+    total_bid_lot = _to_int(data.get("total_bid_lot")) or (
+        raw_bid_shares // 100 if raw_bid_shares > 0 else sum(lv["bid_lot"] for lv in levels)
+    )
+    total_ask_lot = _to_int(data.get("total_ask_lot")) or (
+        raw_ask_shares // 100 if raw_ask_shares > 0 else sum(lv["ask_lot"] for lv in levels)
+    )
 
-    total_bid_freq = _to_int(data.get("total_bid_freq") or bid_summary.get("que_num")) or sum(
-        lv["bid_freq"] for lv in levels
-    )
-    total_ask_freq = _to_int(data.get("total_ask_freq") or ask_summary.get("que_num")) or sum(
-        lv["ask_freq"] for lv in levels
-    )
+    total_bid_freq = _to_int(
+        data.get("total_bid_freq")
+        or bid_summary.get("raw_freq")
+        or bid_summary.get("freq")
+        or bid_summary.get("que_num")
+    ) or sum(lv["bid_freq"] for lv in levels)
+
+    total_ask_freq = _to_int(
+        data.get("total_ask_freq")
+        or ask_summary.get("raw_freq")
+        or ask_summary.get("freq")
+        or ask_summary.get("que_num")
+    ) or sum(lv["ask_freq"] for lv in levels)
+
+    ara_field = data.get("ara")
+    arb_field = data.get("arb")
+    ara_val = _to_int(ara_field.get("value") if isinstance(ara_field, dict) else ara_field)
+    arb_val = _to_int(arb_field.get("value") if isinstance(arb_field, dict) else arb_field)
 
     canonical_levels = json.dumps(levels, sort_keys=True)
     snap_hash = hashlib.md5(canonical_levels.encode("utf-8")).hexdigest()
@@ -285,8 +290,8 @@ def normalize_orderbook_payload(raw_json: dict[str, Any], max_levels: int = 5) -
         "low_price": _to_int(data.get("low")),
         "prev_price": _to_int(data.get("previous") or data.get("prev")),
         "last_price": _to_int(data.get("close") or data.get("lastprice") or data.get("last")),
-        "ara_price": _to_int(data.get("ara")),
-        "arb_price": _to_int(data.get("arb")),
+        "ara_price": ara_val,
+        "arb_price": arb_val,
         "total_lot": _to_int(data.get("lot") if "lot" in data else _to_int(data.get("volume", 0)) // 100),
         "total_val": _to_decimal(data.get("value") or data.get("val")),
         "avg_price": _to_decimal(data.get("average") or data.get("avg")),

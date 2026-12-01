@@ -60,14 +60,22 @@ async def capture_jwt_from_saved_session() -> str | None:
             if "stockbit.com" not in request.url.lower():
                 return
             auth_header = request.headers.get("authorization") or request.headers.get("Authorization")
-            if auth_header and auth_header.lower().startswith("bearer ") and len(auth_header) > 35:
-                if "/login" not in page.url.lower():
-                    captured_token = auth_header.split(" ", 1)[1].strip()
+            if auth_header and auth_header.lower().startswith("bearer "):
+                cand = auth_header.split(" ", 1)[1].strip()
+                if cand.startswith("eyJ") and cand.count(".") == 2 and "/login" not in page.url.lower():
+                    captured_token = cand
 
         page.on("request", _on_request)
         try:
             await page.goto(f"{settings.stockbit.app_web_url}/symbol/BBCA", wait_until="domcontentloaded", timeout=30000)
-            for _ in range(20):
+            for _ in range(16):
+                if captured_token:
+                    break
+                all_cookies = await context.cookies()
+                for ck in all_cookies:
+                    if ck.get("name") == "sb_social_access_token" and ck.get("value", "").startswith("eyJ"):
+                        captured_token = ck["value"].strip()
+                        break
                 if captured_token:
                     break
                 await asyncio.sleep(0.5)

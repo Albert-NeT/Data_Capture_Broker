@@ -53,10 +53,15 @@ def _find_token_in_obj(obj: Any) -> str | None:
 
 
 async def _extract_token_from_storage(context: Any, page: Any) -> str | None:
-    # 1. Inspect cookies on stockbit.com (especially `credentialStorage`)
+    # 1. Inspect ALL cookies across *.stockbit.com (including `.api.stockbit.com` -> `sb_social_access_token`)
     try:
-        cookies = await context.cookies("https://stockbit.com")
+        cookies = await context.cookies()
         for c in cookies:
+            if c.get("name") == "sb_social_access_token" and c.get("value", "").startswith("eyJ"):
+                return c["value"].strip()
+        for c in cookies:
+            if "stockbit" not in c.get("domain", ""):
+                continue
             raw_val = urllib.parse.unquote(c.get("value", ""))
             if raw_val.startswith("eyJ") and raw_val.count(".") == 2 and len(raw_val) > 60:
                 return raw_val
@@ -141,7 +146,7 @@ async def main() -> None:
             auth = request.headers.get("authorization") or request.headers.get("Authorization")
             if auth and auth.lower().startswith("bearer "):
                 candidate = auth.split(" ", 1)[1].strip()
-                if len(candidate) > 35:
+                if candidate.startswith("eyJ") and candidate.count(".") == 2 and len(candidate) > 60:
                     captured_jwt = candidate
 
         page.on("request", handle_request)

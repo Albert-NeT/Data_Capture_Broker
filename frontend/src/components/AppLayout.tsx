@@ -13,6 +13,7 @@ import {
   Wifi,
   WifiOff,
   X,
+  Zap,
 } from "lucide-react";
 import { HeaderThemeToggle } from "./ThemeToggle";
 import { apiFetch, formatDurationSeconds } from "../services/api";
@@ -34,6 +35,7 @@ const NAV_ITEMS = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard },
   { to: "/broksum", label: "Broker Summary", icon: BarChart3 },
   { to: "/orderbook", label: "Orderbook", icon: BookOpen },
+  { to: "/running-trade", label: "Running Trade", icon: Zap },
   { to: "/workers", label: "Jobs & Workers", icon: Cpu },
   { to: "/settings", label: "Settings", icon: KeyRound },
 ];

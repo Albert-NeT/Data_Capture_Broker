@@ -23,10 +23,13 @@ interface OverviewData {
   kpis: {
     active_tickers: number;
     orderbook_watchlist: number;
+    running_trade_watchlist: number;
     total_broksum_rows: number;
     distinct_trading_days: number;
     orderbook_tables_count: number;
     total_orderbook_snapshots: number;
+    running_trade_partitions_count: number;
+    total_running_trades: number;
     orderbook_max_levels: number;
     worker_concurrency: number;
   };
@@ -43,6 +46,13 @@ interface OverviewData {
   orderbook_engine: {
     is_running: boolean;
     max_levels: number;
+    rows_inserted: number;
+    cycles: number;
+  };
+  running_trade_engine: {
+    is_running: boolean;
+    scope: string;
+    min_lot: number;
     rows_inserted: number;
     cycles: number;
   };
@@ -153,14 +163,15 @@ export function OverviewPage({ liveEvents }: { liveEvents: LiveEvent[] }) {
             <BookOpen className="h-5 w-5" />
           </div>
           <div className="mt-4 text-xs font-medium text-gray-500 dark:text-gray-400">
-            Tabel Orderbook
+            Orderbook &amp; Running Trade
           </div>
-          <div className="mt-1 flex items-baseline justify-between">
+          <div className="mt-1 flex items-baseline justify-between gap-2">
             <div className="text-2xl font-bold text-gray-900 dark:text-white">
-              {formatInt(data?.kpis.orderbook_tables_count)}
+              {formatCompactId(data?.kpis.total_running_trades)}
             </div>
             <span className="rounded-full bg-purple-50 px-2.5 py-0.5 text-xs font-medium text-purple-700 dark:bg-purple-500/15 dark:text-purple-300">
-              Depth: {data?.kpis.orderbook_max_levels ?? 5}
+              OB: {formatInt(data?.kpis.orderbook_tables_count)} • Partisi:{" "}
+              {formatInt(data?.kpis.running_trade_partitions_count)}
             </span>
           </div>
         </div>
@@ -172,19 +183,30 @@ export function OverviewPage({ liveEvents }: { liveEvents: LiveEvent[] }) {
           <div className="mt-4 text-xs font-medium text-gray-500 dark:text-gray-400">
             Worker Pool
           </div>
-          <div className="mt-1 flex items-baseline justify-between">
+          <div className="mt-1 flex items-baseline justify-between gap-2">
             <div className="text-2xl font-bold text-gray-900 dark:text-white">
               {data?.kpis.worker_concurrency ?? 10}
             </div>
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                data?.orderbook_engine.is_running
-                  ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400"
-                  : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400"
-              }`}
-            >
-              OB: {data?.orderbook_engine.is_running ? "LIVE" : "IDLE"}
-            </span>
+            <div className="flex flex-wrap gap-1.5">
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                  data?.orderbook_engine.is_running
+                    ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400"
+                    : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400"
+                }`}
+              >
+                OB: {data?.orderbook_engine.is_running ? "LIVE" : "IDLE"}
+              </span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                  data?.running_trade_engine?.is_running
+                    ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400"
+                    : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400"
+                }`}
+              >
+                RT: {data?.running_trade_engine?.is_running ? "LIVE" : "IDLE"}
+              </span>
+            </div>
           </div>
         </div>
       </div>

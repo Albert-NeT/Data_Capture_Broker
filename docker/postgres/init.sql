@@ -7,18 +7,20 @@ CREATE SCHEMA IF NOT EXISTS orderbook;
 
 -- 1. Master Emiten / Ticker Saham BEI
 CREATE TABLE IF NOT EXISTS public.tickers (
-    ticker          VARCHAR(12) PRIMARY KEY,
-    company_name    VARCHAR(200) NOT NULL DEFAULT '',
-    sector          VARCHAR(100) NOT NULL DEFAULT 'General',
-    board           VARCHAR(40) NOT NULL DEFAULT 'Utama',
-    is_active       BOOLEAN NOT NULL DEFAULT TRUE,
-    is_lq45         BOOLEAN NOT NULL DEFAULT FALSE,
-    track_orderbook BOOLEAN NOT NULL DEFAULT FALSE,
-    last_synced_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    ticker              VARCHAR(12) PRIMARY KEY,
+    company_name        VARCHAR(200) NOT NULL DEFAULT '',
+    sector              VARCHAR(100) NOT NULL DEFAULT 'General',
+    board               VARCHAR(40) NOT NULL DEFAULT 'Utama',
+    is_active           BOOLEAN NOT NULL DEFAULT TRUE,
+    is_lq45             BOOLEAN NOT NULL DEFAULT FALSE,
+    track_orderbook     BOOLEAN NOT NULL DEFAULT FALSE,
+    track_running_trade BOOLEAN NOT NULL DEFAULT FALSE,
+    last_synced_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_tickers_active ON public.tickers (is_active);
 CREATE INDEX IF NOT EXISTS idx_tickers_orderbook ON public.tickers (track_orderbook) WHERE track_orderbook = TRUE;
+CREATE INDEX IF NOT EXISTS idx_tickers_running_trade ON public.tickers (track_running_trade) WHERE track_running_trade = TRUE;
 
 -- 2. Master Kode Broker / Sekuritas BEI
 CREATE TABLE IF NOT EXISTS public.broker_codes (
@@ -156,6 +158,33 @@ CREATE TABLE IF NOT EXISTS orderbook._template_ob (
 
 CREATE INDEX IF NOT EXISTS idx_template_ob_captured ON orderbook._template_ob (captured_at DESC);
 
+-- 10. Running Trade / Time & Sales (Partisi Harian Berdasarkan trade_date)
+CREATE TABLE IF NOT EXISTS public.running_trades (
+    trade_date      DATE NOT NULL,
+    executed_at     TIMESTAMPTZ NOT NULL,
+    ticker          VARCHAR(12) NOT NULL,
+    trade_number    BIGINT NOT NULL,
+    stockbit_id     BIGINT,
+    price           INTEGER NOT NULL,
+    lot             BIGINT NOT NULL,
+    trade_val       NUMERIC(20, 2) NOT NULL,
+    side            VARCHAR(10) NOT NULL,
+    change_pct      NUMERIC(8, 2) NOT NULL DEFAULT 0,
+    market_type     VARCHAR(8) NOT NULL DEFAULT 'RG',
+    buyer_broker    VARCHAR(6),
+    seller_broker   VARCHAR(6),
+    buyer_type      VARCHAR(12),
+    seller_type     VARCHAR(12),
+    captured_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (trade_date, ticker, trade_number)
+) PARTITION BY RANGE (trade_date);
+
+CREATE INDEX IF NOT EXISTS idx_rt_date_exec_desc ON public.running_trades (trade_date, executed_at DESC);
+CREATE INDEX IF NOT EXISTS idx_rt_ticker_date_exec_desc ON public.running_trades (ticker, trade_date, executed_at DESC);
+CREATE INDEX IF NOT EXISTS idx_rt_date_lot_desc ON public.running_trades (trade_date, lot DESC);
+
+CREATE TABLE IF NOT EXISTS public.running_trades_default PARTITION OF public.running_trades DEFAULT;
+
 -- ============================================================================
 -- Seed Data: Kode Broker Utama BEI (Termasuk Asing, Lokal & BUMN)
 -- ============================================================================
@@ -193,35 +222,35 @@ ON CONFLICT (broker_code) DO NOTHING;
 -- ============================================================================
 -- Seed Data Awal: Saham Utama BEI / LQ45 (Sebelum Full Sync ~900+ Emiten)
 -- ============================================================================
-INSERT INTO public.tickers (ticker, company_name, sector, board, is_active, is_lq45, track_orderbook) VALUES
-    ('BBCA', 'Bank Central Asia Tbk.', 'Financials', 'Utama', TRUE, TRUE, TRUE),
-    ('BBRI', 'Bank Rakyat Indonesia (Persero) Tbk.', 'Financials', 'Utama', TRUE, TRUE, TRUE),
-    ('BMRI', 'Bank Mandiri (Persero) Tbk.', 'Financials', 'Utama', TRUE, TRUE, TRUE),
-    ('BBNI', 'Bank Negara Indonesia (Persero) Tbk.', 'Financials', 'Utama', TRUE, TRUE, TRUE),
-    ('TLKM', 'Telkom Indonesia (Persero) Tbk.', 'Infrastructures', 'Utama', TRUE, TRUE, TRUE),
-    ('ASII', 'Astra International Tbk.', 'Industrials', 'Utama', TRUE, TRUE, TRUE),
-    ('GOTO', 'GoTo Gojek Tokopedia Tbk.', 'Technology', 'Ekonomi Baru', TRUE, TRUE, TRUE),
-    ('BREN', 'Barito Renewables Energy Tbk.', 'Infrastructures', 'Utama', TRUE, TRUE, TRUE),
-    ('AMMN', 'Amman Mineral Internasional Tbk.', 'Basic Materials', 'Utama', TRUE, TRUE, TRUE),
-    ('ADRO', 'Alamtri Resources Indonesia Tbk.', 'Energy', 'Utama', TRUE, TRUE, TRUE),
-    ('ANTM', 'Aneka Tambang Tbk.', 'Basic Materials', 'Utama', TRUE, TRUE, FALSE),
-    ('BRIS', 'Bank Syariah Indonesia Tbk.', 'Financials', 'Utama', TRUE, TRUE, FALSE),
-    ('ICBP', 'Indofood CBP Sukses Makmur Tbk.', 'Consumer Non-Cyclicals', 'Utama', TRUE, TRUE, FALSE),
-    ('INDF', 'Indofood Sukses Makmur Tbk.', 'Consumer Non-Cyclicals', 'Utama', TRUE, TRUE, FALSE),
-    ('KLBF', 'Kalbe Farma Tbk.', 'Healthcare', 'Utama', TRUE, TRUE, FALSE),
-    ('MDKA', 'Merdeka Copper Gold Tbk.', 'Basic Materials', 'Utama', TRUE, TRUE, FALSE),
-    ('PGAS', 'Perusahaan Gas Negara Tbk.', 'Energy', 'Utama', TRUE, TRUE, FALSE),
-    ('PTBA', 'Bukit Asam Tbk.', 'Energy', 'Utama', TRUE, TRUE, FALSE),
-    ('UNTR', 'United Tractors Tbk.', 'Industrials', 'Utama', TRUE, TRUE, FALSE),
-    ('UNVR', 'Unilever Indonesia Tbk.', 'Consumer Non-Cyclicals', 'Utama', TRUE, TRUE, FALSE),
-    ('PGEO', 'Pertamina Geothermal Energy Tbk.', 'Infrastructures', 'Utama', TRUE, TRUE, FALSE),
-    ('BRPT', 'Barito Pacific Tbk.', 'Basic Materials', 'Utama', TRUE, TRUE, FALSE),
-    ('CPIN', 'Charoen Pokphand Indonesia Tbk.', 'Consumer Non-Cyclicals', 'Utama', TRUE, TRUE, FALSE),
-    ('ISAT', 'Indosat Tbk.', 'Infrastructures', 'Utama', TRUE, TRUE, FALSE),
-    ('ITMG', 'Indo Tambangraya Megah Tbk.', 'Energy', 'Utama', TRUE, TRUE, FALSE),
-    ('MEDC', 'Medco Energi Internasional Tbk.', 'Energy', 'Utama', TRUE, TRUE, FALSE),
-    ('AMRT', 'Sumber Alfaria Trijaya Tbk.', 'Consumer Non-Cyclicals', 'Utama', TRUE, TRUE, FALSE),
-    ('INCO', 'Vale Indonesia Tbk.', 'Basic Materials', 'Utama', TRUE, TRUE, FALSE),
-    ('EXCL', 'XLSmart Telecom Sejahtera Tbk.', 'Infrastructures', 'Utama', TRUE, TRUE, FALSE),
-    ('BUKA', 'Bukalapak.com Tbk.', 'Technology', 'Ekonomi Baru', TRUE, FALSE, FALSE)
+INSERT INTO public.tickers (ticker, company_name, sector, board, is_active, is_lq45, track_orderbook, track_running_trade) VALUES
+    ('BBCA', 'Bank Central Asia Tbk.', 'Financials', 'Utama', TRUE, TRUE, TRUE, TRUE),
+    ('BBRI', 'Bank Rakyat Indonesia (Persero) Tbk.', 'Financials', 'Utama', TRUE, TRUE, TRUE, TRUE),
+    ('BMRI', 'Bank Mandiri (Persero) Tbk.', 'Financials', 'Utama', TRUE, TRUE, TRUE, TRUE),
+    ('BBNI', 'Bank Negara Indonesia (Persero) Tbk.', 'Financials', 'Utama', TRUE, TRUE, TRUE, TRUE),
+    ('TLKM', 'Telkom Indonesia (Persero) Tbk.', 'Infrastructures', 'Utama', TRUE, TRUE, TRUE, TRUE),
+    ('ASII', 'Astra International Tbk.', 'Industrials', 'Utama', TRUE, TRUE, TRUE, TRUE),
+    ('GOTO', 'GoTo Gojek Tokopedia Tbk.', 'Technology', 'Ekonomi Baru', TRUE, TRUE, TRUE, TRUE),
+    ('BREN', 'Barito Renewables Energy Tbk.', 'Infrastructures', 'Utama', TRUE, TRUE, TRUE, TRUE),
+    ('AMMN', 'Amman Mineral Internasional Tbk.', 'Basic Materials', 'Utama', TRUE, TRUE, TRUE, TRUE),
+    ('ADRO', 'Alamtri Resources Indonesia Tbk.', 'Energy', 'Utama', TRUE, TRUE, TRUE, TRUE),
+    ('ANTM', 'Aneka Tambang Tbk.', 'Basic Materials', 'Utama', TRUE, TRUE, FALSE, TRUE),
+    ('BRIS', 'Bank Syariah Indonesia Tbk.', 'Financials', 'Utama', TRUE, TRUE, FALSE, TRUE),
+    ('ICBP', 'Indofood CBP Sukses Makmur Tbk.', 'Consumer Non-Cyclicals', 'Utama', TRUE, TRUE, FALSE, TRUE),
+    ('INDF', 'Indofood Sukses Makmur Tbk.', 'Consumer Non-Cyclicals', 'Utama', TRUE, TRUE, FALSE, TRUE),
+    ('KLBF', 'Kalbe Farma Tbk.', 'Healthcare', 'Utama', TRUE, TRUE, FALSE, TRUE),
+    ('MDKA', 'Merdeka Copper Gold Tbk.', 'Basic Materials', 'Utama', TRUE, TRUE, FALSE, TRUE),
+    ('PGAS', 'Perusahaan Gas Negara Tbk.', 'Energy', 'Utama', TRUE, TRUE, FALSE, TRUE),
+    ('PTBA', 'Bukit Asam Tbk.', 'Energy', 'Utama', TRUE, TRUE, FALSE, TRUE),
+    ('UNTR', 'United Tractors Tbk.', 'Industrials', 'Utama', TRUE, TRUE, FALSE, TRUE),
+    ('UNVR', 'Unilever Indonesia Tbk.', 'Consumer Non-Cyclicals', 'Utama', TRUE, TRUE, FALSE, TRUE),
+    ('PGEO', 'Pertamina Geothermal Energy Tbk.', 'Infrastructures', 'Utama', TRUE, TRUE, FALSE, TRUE),
+    ('BRPT', 'Barito Pacific Tbk.', 'Basic Materials', 'Utama', TRUE, TRUE, FALSE, TRUE),
+    ('CPIN', 'Charoen Pokphand Indonesia Tbk.', 'Consumer Non-Cyclicals', 'Utama', TRUE, TRUE, FALSE, TRUE),
+    ('ISAT', 'Indosat Tbk.', 'Infrastructures', 'Utama', TRUE, TRUE, FALSE, TRUE),
+    ('ITMG', 'Indo Tambangraya Megah Tbk.', 'Energy', 'Utama', TRUE, TRUE, FALSE, TRUE),
+    ('MEDC', 'Medco Energi Internasional Tbk.', 'Energy', 'Utama', TRUE, TRUE, FALSE, TRUE),
+    ('AMRT', 'Sumber Alfaria Trijaya Tbk.', 'Consumer Non-Cyclicals', 'Utama', TRUE, TRUE, FALSE, TRUE),
+    ('INCO', 'Vale Indonesia Tbk.', 'Basic Materials', 'Utama', TRUE, TRUE, FALSE, TRUE),
+    ('EXCL', 'XLSmart Telecom Sejahtera Tbk.', 'Infrastructures', 'Utama', TRUE, TRUE, FALSE, TRUE),
+    ('BUKA', 'Bukalapak.com Tbk.', 'Technology', 'Ekonomi Baru', TRUE, FALSE, FALSE, FALSE)
 ON CONFLICT (ticker) DO NOTHING;

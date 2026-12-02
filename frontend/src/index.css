@@ -109,3 +109,27 @@ dialog::backdrop {
   background: rgba(16, 24, 40, 0.55);
   backdrop-filter: blur(2px);
 }
+
+/* Accessible tablist & selected shape indicator per modern-web-guidance (tabs) */
+[role="tablist"] {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+[role="tablist"]::-webkit-scrollbar {
+  display: none;
+}
+
+[role="tab"] {
+  position: relative;
+  flex: none;
+}
+
+[role="tab"][aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 3px solid currentColor;
+}

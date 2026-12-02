@@ -27,6 +27,13 @@ interface RuntimeSettings {
     deduplicate_unchanged: boolean;
     scope: string;
   };
+  running_trade?: {
+    poll_interval_sec: number;
+    scope: string;
+    min_lot: number;
+    retention_days: number;
+    max_rps: number;
+  };
   workers: {
     broksum_concurrency: number;
     orderbook_concurrency: number;
@@ -49,6 +56,10 @@ export function SettingsPage() {
   const [obMaxLevels, setObMaxLevels] = useState(5);
   const [obInterval, setObInterval] = useState(2.0);
   const [obDedup, setObDedup] = useState(true);
+  const [rtInterval, setRtInterval] = useState(1.0);
+  const [rtScope, setRtScope] = useState("watchlist");
+  const [rtMinLot, setRtMinLot] = useState(1);
+  const [rtRetentionDays, setRtRetentionDays] = useState(7);
   const [broksumWorkers, setBroksumWorkers] = useState(10);
   const [obWorkers, setObWorkers] = useState(15);
   const [rateLimitRps, setRateLimitRps] = useState(8);
@@ -68,6 +79,12 @@ export function SettingsPage() {
       setObMaxLevels(cfgRes.orderbook.max_levels);
       setObInterval(cfgRes.orderbook.poll_interval_sec);
       setObDedup(cfgRes.orderbook.deduplicate_unchanged);
+      if (cfgRes.running_trade) {
+        setRtInterval(cfgRes.running_trade.poll_interval_sec);
+        setRtScope(cfgRes.running_trade.scope);
+        setRtMinLot(cfgRes.running_trade.min_lot);
+        setRtRetentionDays(cfgRes.running_trade.retention_days);
+      }
       setBroksumWorkers(cfgRes.workers.broksum_concurrency);
       setObWorkers(cfgRes.workers.orderbook_concurrency);
       setRateLimitRps(cfgRes.stockbit.rate_limit.max_requests_per_second);
@@ -111,6 +128,10 @@ export function SettingsPage() {
         orderbook_max_levels: obMaxLevels,
         orderbook_poll_interval_sec: obInterval,
         orderbook_deduplicate: obDedup,
+        running_trade_poll_interval_sec: rtInterval,
+        running_trade_scope: rtScope,
+        running_trade_min_lot: rtMinLot,
+        running_trade_retention_days: rtRetentionDays,
         broksum_concurrency: broksumWorkers,
         orderbook_concurrency: obWorkers,
         max_requests_per_second: rateLimitRps,
@@ -314,6 +335,55 @@ export function SettingsPage() {
               >
                 <option value="permanent">Permanen</option>
                 <option value="staging_manual_truncate">Staging</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs text-gray-500">Interval Poll Running Trade (Detik)</label>
+              <input
+                type="number"
+                step="0.5"
+                min={0.5}
+                max={30}
+                value={rtInterval}
+                onChange={(e) => setRtInterval(Number(e.target.value))}
+                className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs text-gray-500">Filter Min Lot RT</label>
+              <input
+                type="number"
+                min={1}
+                max={100000}
+                value={rtMinLot}
+                onChange={(e) => setRtMinLot(Number(e.target.value))}
+                className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs text-gray-500">Retensi Partisi RT (Hari)</label>
+              <input
+                type="number"
+                min={1}
+                max={90}
+                value={rtRetentionDays}
+                onChange={(e) => setRtRetentionDays(Number(e.target.value))}
+                className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs text-gray-500">Scope RT</label>
+              <select
+                value={rtScope}
+                onChange={(e) => setRtScope(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800"
+              >
+                <option value="watchlist">Watchlist LQ45</option>
+                <option value="all_active">Global Semua Emiten</option>
               </select>
             </div>
           </div>

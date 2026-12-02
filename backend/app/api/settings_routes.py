@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import save_config_yaml, settings
 from app.database import get_db
 from app.models import SystemSetting
-from app.redis_client import publish_event
+from app.redis_client import publish_engine_command, publish_event
 from app.schemas import SettingsUpdateRequest
 
 router = APIRouter(prefix="/api/settings", tags=["System Settings"])
@@ -42,6 +42,16 @@ async def update_system_settings(
         settings.orderbook.deduplicate_unchanged = req.orderbook_deduplicate
     if req.orderbook_scope is not None:
         settings.orderbook.scope = req.orderbook_scope
+    if req.running_trade_poll_interval_sec is not None:
+        settings.running_trade.poll_interval_sec = req.running_trade_poll_interval_sec
+    if req.running_trade_scope is not None:
+        settings.running_trade.scope = req.running_trade_scope
+    if req.running_trade_min_lot is not None:
+        settings.running_trade.min_lot = req.running_trade_min_lot
+    if req.running_trade_retention_days is not None:
+        settings.running_trade.retention_days = req.running_trade_retention_days
+    if req.running_trade_max_rps is not None:
+        settings.running_trade.max_rps = req.running_trade_max_rps
     if req.broksum_concurrency is not None:
         settings.workers.broksum_concurrency = req.broksum_concurrency
     if req.orderbook_concurrency is not None:
@@ -69,10 +79,11 @@ async def update_system_settings(
     await session.execute(stmt)
     await session.commit()
 
+    await publish_engine_command({"action": "reload_settings"})
     await publish_event(
         "SETTINGS_UPDATED",
         f"Konfigurasi diperbarui (Orderbook Depth: {settings.orderbook.max_levels} baris, "
-        f"Historis: {settings.broksum.default_historical_days} hari, Worker: {settings.workers.broksum_concurrency}).",
+        f"RT Min Lot: {settings.running_trade.min_lot}, Historis: {settings.broksum.default_historical_days} hari).",
         level="info",
         payload=dumped,
     )

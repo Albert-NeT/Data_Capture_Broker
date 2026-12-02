@@ -41,6 +41,7 @@ class Ticker(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_lq45: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     track_orderbook: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    track_running_trade: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     last_synced_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -197,5 +198,29 @@ class AuthSession(Base):
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     is_valid: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class RunningTrade(Base):
+    __tablename__ = "running_trades"
+    __table_args__ = {"schema": "public"}
+
+    trade_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    ticker: Mapped[str] = mapped_column(String(12), primary_key=True)
+    trade_number: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    executed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    stockbit_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    price: Mapped[int] = mapped_column(Integer, nullable=False)
+    lot: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    trade_val: Mapped[Decimal] = mapped_column(Numeric(20, 2), nullable=False)
+    side: Mapped[str] = mapped_column(String(10), nullable=False)
+    change_pct: Mapped[Decimal] = mapped_column(Numeric(8, 2), default=0, nullable=False)
+    market_type: Mapped[str] = mapped_column(String(8), default="RG", nullable=False)
+    buyer_broker: Mapped[str | None] = mapped_column(String(6), nullable=True)
+    seller_broker: Mapped[str | None] = mapped_column(String(6), nullable=True)
+    buyer_type: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    seller_type: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    captured_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

@@ -15,12 +15,17 @@ Sistem perekaman (*data capture*) saham Bursa Efek Indonesia (BEI / IDX) berbasi
    - **Kedalaman Baris Konfigurabel (`4–6` Baris):** Sesuai kebutuhan efisiensi *storage* & kecepatan injeksi, jumlah baris Bid/Ask diatur lewat `config/config.yaml` (`orderbook.max_levels: 5`, bebas diubah `1–12` langsung dari file maupun Web UI).
    - **Isolasi Skema `orderbook.ob_<ticker>` & Safe `TRUNCATE`:** Setiap ticker disimpan ke tabel mandiri di schema `orderbook` (misal `orderbook.ob_bbca`, `orderbook.ob_bmri`) menggantikan SQLite yang rentan `database is locked`. Dilengkapi *Per-Ticker Pause Lock* (`<80ms`) di Redis sehingga proses `TRUNCATE` pada satu saham tidak pernah mengganggu *worker* yang sedang meng-*inject* saham lainnya.
 
-3. **Autentikasi Hybrid JWT Stockbit**
+3. **Running Trade (`Time & Sales`) — Partisi Harian & Analitik HAKA/HAKI**
+   - **Partisi Harian PostgreSQL (`public.running_trades`):** Perekaman transaksi *tick-by-tick* dengan *composite primary key* `(trade_date, ticker, trade_number)` dan `ON CONFLICT DO NOTHING` sehingga bebas duplikasi, dilengkapi pembuatan partisi harian otomatis (`running_trades_YYYYMMDD`) dan retensi otomatis (`retention_days`).
+   - **Micro-Batching & Isolated WebSocket:** Buffer asinkron menulis secara *bulk* ke database serta memancarkan stream real-time terpisah melalui `/ws/running-trade` dengan mode **Screener HAKA/HAKI**, **Trade Book**, **Whale Alert**, serta **Export CSV / Truncate Partisi**.
+   - **Penjadwalan Jam Bursa Akurat (WITA):** Sesi Senin–Kamis (`09:55–13:02` & `14:28–17:16 WITA`) dan khusus Jumat (`09:55–12:32` & `14:58–17:16 WITA`) tersinkronisasi lintas container melalui Redis Pub/Sub command bus.
+
+4. **Autentikasi Hybrid JWT Stockbit**
    - **Playwright Persistent Session (`auth-service`):** Memperbarui Bearer Token JWT secara otomatis sebelum klaim `exp` kedaluwarsa menggunakan profil sesi di `./data/auth_state`.
    - **Manual Paste Token UI:** Mendukung input/paste Bearer Token JWT langsung melalui halaman **Auth JWT & Settings** di Web Dashboard.
 
-4. **Web Monitoring Dashboard (TailAdmin Design)**
-   - Dilengkapi *Overview KPI & 14-Day Chart*, *Live WebSocket Activity Feed*, *Broksum Explorer (Net/Gross, All/Foreign/Domestic, Bandar Action Bar)*, *Live Orderbook Viewer & Table Truncate Manager*, serta *Dark/Light/System Mode*.
+5. **Web Monitoring Dashboard (TailAdmin Design)**
+   - Dilengkapi *Overview KPI & 14-Day Chart*, *Live WebSocket Activity Feed*, *Broksum Explorer (Net/Gross, All/Foreign/Domestic, Bandar Action Bar)*, *Live Orderbook Viewer & Table Truncate Manager*, *Live Running Trade Tape & HAKA/HAKI Screener*, serta *Dark/Light/System Mode*.
 
 ---
 
@@ -67,6 +72,10 @@ Seluruh parameter operasional dapat diubah melalui `config/config.yaml` atau lan
 | `broksum.retention_mode` | `"permanent"` | `permanent` (akumulatif) atau `staging_manual_truncate` |
 | `orderbook.max_levels` | `5` | Jumlah baris Bid/Ask Orderbook yang disimpan (rekomendasi 4–6) |
 | `orderbook.poll_interval_sec` | `2.0` | Interval perekaman Orderbook pada sesi jam bursa |
+| `running_trade.poll_interval_sec` | `1.0` | Interval polling live Running Trade (detik) |
+| `running_trade.scope` | `"watchlist"` | Cakupan target Running Trade (`watchlist` atau `all_active`) |
+| `running_trade.min_lot` | `1` | Filter minimum lot transaksi Running Trade yang direkam |
+| `running_trade.retention_days` | `7` | Umur retensi partisi harian Running Trade (hari) |
 | `workers.broksum_concurrency` | `10` | Jumlah *async worker* paralel penarik Broksum |
 | `stockbit.rate_limit.max_requests_per_second` | `8` | Batas aman request global per detik ke API Stockbit |
 

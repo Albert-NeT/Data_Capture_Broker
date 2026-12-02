@@ -29,6 +29,7 @@ from app.database import (
 from app.models import Ticker
 from app.redis_client import (
     ORDERBOOK_ACTIVE_KEY,
+    ORDERBOOK_STATS_KEY,
     acquire_ticker_truncate_lock,
     get_redis,
     is_ticker_paused,
@@ -65,6 +66,17 @@ class OrderbookEngine:
             "simulation_fallback": self._allow_simulation,
             **self._stats,
         }
+
+    async def _mirror_stats(self) -> None:
+        try:
+            r = get_redis()
+            if self.is_running:
+                await r.set(ORDERBOOK_ACTIVE_KEY, "1", ex=30)
+            else:
+                await r.delete(ORDERBOOK_ACTIVE_KEY)
+            await r.set(ORDERBOOK_STATS_KEY, json.dumps(self.get_runtime_stats()), ex=60)
+        except Exception:
+            pass
 
     async def get_target_tickers(self, explicit: list[str] | None = None) -> list[str]:
         if explicit:
@@ -185,6 +197,7 @@ class OrderbookEngine:
 
         await asyncio.gather(*(_one(t) for t in targets))
         self._stats["cycles"] += 1
+        await self._mirror_stats()
         return {
             "tickers_polled": len(targets),
             "inserted": inserted,
@@ -222,6 +235,7 @@ class OrderbookEngine:
         self._running = True
         self._stats["started_at"] = datetime.now(timezone.utc).isoformat()
         self._task = asyncio.create_task(self._loop(tickers))
+        await self._mirror_stats()
         await publish_event(
             "ORDERBOOK_STARTED",
             f"Perekaman Orderbook aktif (Depth: {settings.orderbook.max_levels} baris, Interval: {settings.orderbook.poll_interval_sec}s).",
@@ -238,6 +252,7 @@ class OrderbookEngine:
             except asyncio.CancelledError:
                 pass
         self._task = None
+        await self._mirror_stats()
         await publish_event("ORDERBOOK_STOPPED", "Perekaman Orderbook dihentikan.", level="info")
         return self.get_runtime_stats()
 

@@ -52,10 +52,14 @@ class BroksumConfig(BaseModel):
 
 
 class OrderbookSessionsWita(BaseModel):
-    session_1_start: str = "10:00"
-    session_1_end: str = "13:00"
-    session_2_start: str = "14:30"
-    session_2_end: str = "17:15"
+    session_1_start: str = "09:55"
+    session_1_end: str = "13:02"
+    session_2_start: str = "14:28"
+    session_2_end: str = "17:16"
+    fri_session_1_start: str = "09:55"
+    fri_session_1_end: str = "12:32"
+    fri_session_2_start: str = "14:58"
+    fri_session_2_end: str = "17:16"
 
 
 class OrderbookConfig(BaseModel):
@@ -65,6 +69,17 @@ class OrderbookConfig(BaseModel):
     scope: str = "watchlist"  # "watchlist" | "all_active"
     auto_schedule_enabled: bool = True
     sessions_wita: OrderbookSessionsWita = Field(default_factory=OrderbookSessionsWita)
+
+
+class RunningTradeConfig(BaseModel):
+    poll_interval_sec: float = Field(default=1.0, ge=0.5, le=30.0)
+    scope: str = "watchlist"  # "watchlist" | "all_active"
+    min_lot: int = Field(default=1, ge=1, le=100000)
+    flush_interval_ms: int = Field(default=400, ge=100, le=5000)
+    retention_days: int = Field(default=7, ge=1, le=90)
+    max_pages_per_cycle: int = Field(default=3, ge=1, le=10)
+    max_rps: int = Field(default=4, ge=1, le=20)
+    auto_schedule_enabled: bool = True
 
 
 class WorkersConfig(BaseModel):
@@ -78,6 +93,7 @@ class AppConfig(BaseModel):
     stockbit: StockbitConfig = Field(default_factory=StockbitConfig)
     broksum: BroksumConfig = Field(default_factory=BroksumConfig)
     orderbook: OrderbookConfig = Field(default_factory=OrderbookConfig)
+    running_trade: RunningTradeConfig = Field(default_factory=RunningTradeConfig)
     workers: WorkersConfig = Field(default_factory=WorkersConfig)
 
     @property
@@ -117,6 +133,16 @@ def save_config_yaml(cfg: AppConfig) -> None:
     except OSError:
         # Container mount might be read-only; DB + Redis still keep runtime settings synced
         pass
+
+
+def reload_runtime_config_from_dict(raw: dict[str, Any]) -> None:
+    """Validate runtime config dict and apply updates in-place on global `settings`."""
+    restored = AppConfig.model_validate(raw)
+    settings.broksum = restored.broksum
+    settings.orderbook = restored.orderbook
+    settings.running_trade = restored.running_trade
+    settings.workers = restored.workers
+    settings.stockbit = restored.stockbit
 
 
 settings = load_config()

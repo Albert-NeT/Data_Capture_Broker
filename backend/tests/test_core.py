@@ -13,11 +13,17 @@ from app.auth.jwt_manager import inspect_token_metadata
 from app.collectors.stockbit_client import (
     generate_simulated_broksum,
     generate_simulated_orderbook,
+    generate_simulated_running_trade,
     get_previous_trading_days,
     normalize_broksum_payload,
     normalize_orderbook_payload,
+    normalize_running_trade_payload,
 )
-from app.database import orderbook_qualified_table, sanitize_ticker
+from app.database import (
+    orderbook_qualified_table,
+    running_trade_partition_name,
+    sanitize_ticker,
+)
 
 
 def _make_fake_jwt(exp_offset_sec: int = 3600, email: str = "researcher@univ.ac.id") -> str:
@@ -86,6 +92,63 @@ def test_sanitize_ticker_and_orderbook_table_naming() -> None:
         sanitize_ticker("BBCA; DROP TABLE tickers;--")
 
 
+def test_running_trade_normalization_wib_to_wita_and_simulation() -> None:
+    raw_payload = {
+        "data": {
+            "is_open_market": True,
+            "running_trade": [
+                {
+                    "id": "5174009307",
+                    "time": "09:42:39",
+                    "action": "buy",
+                    "code": "KLBF",
+                    "price": "1,805",
+                    "change": "+1.26%",
+                    "lot": "1,250",
+                    "buyer": "AK",
+                    "seller": "YP",
+                    "trade_number": "408,115",
+                    "buyer_type": "BROKER_TYPE_FOREIGN",
+                    "seller_type": "BROKER_TYPE_LOCAL",
+                    "market_board": "RG",
+                    "value": {"raw": 225625000, "formatted": "225.6M"},
+                }
+            ],
+        }
+    }
+    parsed = normalize_running_trade_payload(raw_payload, anchor_wib_date=date(2026, 12, 2))
+    assert parsed["is_open_market"] is True
+    assert len(parsed["trades"]) == 1
+    tr = parsed["trades"][0]
+    assert tr["ticker"] == "KLBF"
+    assert tr["price"] == 1805
+    assert tr["lot"] == 1250
+    assert tr["trade_number"] == 408115
+    assert tr["side"] == "BUY"
+    assert float(tr["trade_val"]) == 225625000.0
+    assert float(tr["change_pct"]) == 1.26
+    assert tr["buyer_broker"] == "AK"
+    assert tr["seller_broker"] == "YP"
+    assert tr["buyer_type"] == "FOREIGN"
+    # 09:42:39 WIB (+07:00) -> 10:42:39 WITA (+08:00)
+    assert tr["executed_at"].hour == 10
+    assert tr["executed_at"].minute == 42
+
+    sim1 = generate_simulated_running_trade(["BBCA", "BMRI"], count=10, min_lot=50)
+    sim2 = generate_simulated_running_trade(["BBCA", "BMRI"], count=10, min_lot=50)
+    p1 = normalize_running_trade_payload(sim1)
+    p2 = normalize_running_trade_payload(sim2)
+    assert len(p1["trades"]) == 10
+    assert all(t["lot"] >= 50 for t in p1["trades"])
+    assert max(t["trade_number"] for t in p2["trades"]) > max(
+        t["trade_number"] for t in p1["trades"]
+    )
+
+
+def test_running_trade_partition_naming() -> None:
+    assert running_trade_partition_name(date(2026, 12, 2)) == "public.running_trades_20261202"
+
+
 def test_fastapi_routes_registered() -> None:
     from app.main import app
 
@@ -95,6 +158,11 @@ def test_fastapi_routes_registered() -> None:
     assert "/api/broksum/summary" in openapi_paths
     assert "/api/orderbook/status" in openapi_paths
     assert "/api/orderbook/truncate/{ticker}" in openapi_paths
+    assert "/api/running-trade/status" in openapi_paths
+    assert "/api/running-trade/control" in openapi_paths
+    assert "/api/running-trade/recent" in openapi_paths
+    assert "/api/running-trade/analytics" in openapi_paths
+    assert "/api/running-trade/truncate" in openapi_paths
     assert "/api/jobs/broksum/historical" in openapi_paths
     assert "/api/jobs/broksum/eod" in openapi_paths
     assert "/api/auth/token" in openapi_paths

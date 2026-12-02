@@ -26,7 +26,7 @@ broksum:
   - DOMESTIC
   retention_mode: permanent
 orderbook:
-  max_levels: 6
+  max_levels: 10
   poll_interval_sec: 2.0
   deduplicate_unchanged: true
   scope: all_active
@@ -36,6 +36,19 @@ orderbook:
     session_1_end: '13:00'
     session_2_start: '14:30'
     session_2_end: '17:15'
+    fri_session_1_start: 09:55
+    fri_session_1_end: '12:32'
+    fri_session_2_start: '14:58'
+    fri_session_2_end: '17:16'
+running_trade:
+  poll_interval_sec: 1.0
+  scope: watchlist
+  min_lot: 500
+  flush_interval_ms: 400
+  retention_days: 7
+  max_pages_per_cycle: 3
+  max_rps: 4
+  auto_schedule_enabled: true
 workers:
   broksum_concurrency: 10
   orderbook_concurrency: 15

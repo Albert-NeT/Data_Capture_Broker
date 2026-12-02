@@ -1,4 +1,4 @@
-"""Standalone APScheduler (WITA Timezone) & Background Worker Coordinator."""
+"""Standalone APScheduler (WITA Timezone) & Cross-Container Engine Coordinator."""
 
 from __future__ import annotations
 
@@ -12,15 +12,30 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
 from app.collectors.broksum_collector import run_eod_broksum_job
-from app.collectors.orderbook_collector import orderbook_engine
 from app.collectors.ticker_sync import sync_master_tickers
-from app.config import settings
-from app.redis_client import get_redis, publish_event
+from app.config import reload_runtime_config_from_dict, settings
+from app.database import (
+    AsyncSessionLocal,
+    ensure_runtime_schema,
+    prune_old_running_trade_partitions,
+)
+from app.models import SystemSetting
+from app.redis_client import get_redis, publish_engine_command, publish_event
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [SCHEDULER] %(levelname)s: %(message)s")
 logger = logging.getLogger("scheduler_runner")
 
 SCHEDULER_STATUS_KEY = "stockbit:scheduler:status"
+
+
+async def _sync_runtime_config_from_db() -> None:
+    try:
+        async with AsyncSessionLocal() as session:
+            saved = await session.get(SystemSetting, "runtime_config")
+            if saved and isinstance(saved.value, dict):
+                reload_runtime_config_from_dict(saved.value)
+    except Exception as exc:
+        logger.warning("Sinkronisasi runtime_config scheduler gagal: %s", exc)
 
 
 async def scheduled_eod_with_readiness_retry() -> None:
@@ -29,6 +44,7 @@ async def scheduled_eod_with_readiness_retry() -> None:
     If Stockbit has not released today's Broksum yet, automatically retry every
     `readiness_retry_minutes` up to `readiness_max_hour_wita`.
     """
+    await _sync_runtime_config_from_db()
     tz = ZoneInfo(settings.timezone)
     while True:
         now_wita = datetime.now(tz)
@@ -56,17 +72,47 @@ async def scheduled_eod_with_readiness_retry() -> None:
         await asyncio.sleep(wait_min * 60)
 
 
-async def scheduled_orderbook_start() -> None:
+async def scheduled_intraday_start() -> None:
+    """Signal backend-api engine coordinator to start Orderbook & Running Trade streams."""
+    await _sync_runtime_config_from_db()
     if settings.orderbook.auto_schedule_enabled:
-        await orderbook_engine.start(max_levels=settings.orderbook.max_levels, allow_simulation=False)
+        await publish_engine_command({"engine": "orderbook", "action": "start"})
+    if settings.running_trade.auto_schedule_enabled:
+        await publish_engine_command({"engine": "running_trade", "action": "start"})
 
 
-async def scheduled_orderbook_stop() -> None:
-    if orderbook_engine.is_running:
-        await orderbook_engine.stop()
+async def scheduled_intraday_stop() -> None:
+    """Signal backend-api engine coordinator to stop Orderbook & Running Trade streams."""
+    await publish_engine_command({"engine": "orderbook", "action": "stop"})
+    await publish_engine_command({"engine": "running_trade", "action": "stop"})
+
+
+async def scheduled_rt_partition_prune() -> None:
+    """Drop Running Trade partitions older than configured `retention_days`."""
+    await _sync_runtime_config_from_db()
+    today_wita = datetime.now(ZoneInfo(settings.timezone)).date()
+    try:
+        async with AsyncSessionLocal() as session:
+            dropped = await prune_old_running_trade_partitions(
+                session,
+                retention_days=settings.running_trade.retention_days,
+                reference_date=today_wita,
+            )
+        if dropped:
+            await publish_event(
+                "RUNNING_TRADE_PRUNED",
+                f"Retensi otomatis menghapus {len(dropped)} partisi Running Trade (> {settings.running_trade.retention_days} hari).",
+                level="info",
+                payload={"dropped": dropped},
+            )
+    except Exception as exc:
+        logger.warning("Gagal memangkas partisi Running Trade lama: %s", exc)
 
 
 async def main() -> None:
+    await ensure_runtime_schema()
+    await _sync_runtime_config_from_db()
+
     tz = ZoneInfo(settings.timezone)
     scheduler = AsyncIOScheduler(timezone=tz)
 
@@ -79,7 +125,15 @@ async def main() -> None:
         replace_existing=True,
     )
 
-    # 2. Job 2: Daily Closing Broksum (default: 30 18 * * 1-5 -> 18:30 WITA)
+    # 2. Running Trade Partition Retention Cleanup at 08:35 WITA
+    scheduler.add_job(
+        scheduled_rt_partition_prune,
+        CronTrigger(day_of_week="mon-fri", hour=8, minute=35, timezone=tz),
+        id="daily_rt_partition_prune",
+        replace_existing=True,
+    )
+
+    # 3. Job 2: Daily Closing Broksum (default: 30 18 * * 1-5 -> 18:30 WITA)
     scheduler.add_job(
         scheduled_eod_with_readiness_retry,
         CronTrigger.from_crontab(settings.broksum.eod_cron_wita, timezone=tz),
@@ -87,29 +141,55 @@ async def main() -> None:
         replace_existing=True,
     )
 
-    # 3. Orderbook Intraday Sessions (WITA: 10:00-13:00 & 14:30-17:15)
+    # 4. IDX Intraday Sessions (WITA) — Mon-Thu (09:55-13:02 & 14:28-17:16)
     scheduler.add_job(
-        scheduled_orderbook_start,
-        CronTrigger(day_of_week="mon-fri", hour=10, minute=0, timezone=tz),
-        id="ob_session1_start",
+        scheduled_intraday_start,
+        CronTrigger(day_of_week="mon-thu", hour=9, minute=55, timezone=tz),
+        id="intraday_monthu_s1_start",
         replace_existing=True,
     )
     scheduler.add_job(
-        scheduled_orderbook_stop,
-        CronTrigger(day_of_week="mon-fri", hour=13, minute=0, timezone=tz),
-        id="ob_session1_stop",
+        scheduled_intraday_stop,
+        CronTrigger(day_of_week="mon-thu", hour=13, minute=2, timezone=tz),
+        id="intraday_monthu_s1_stop",
         replace_existing=True,
     )
     scheduler.add_job(
-        scheduled_orderbook_start,
-        CronTrigger(day_of_week="mon-fri", hour=14, minute=30, timezone=tz),
-        id="ob_session2_start",
+        scheduled_intraday_start,
+        CronTrigger(day_of_week="mon-thu", hour=14, minute=28, timezone=tz),
+        id="intraday_monthu_s2_start",
         replace_existing=True,
     )
     scheduler.add_job(
-        scheduled_orderbook_stop,
-        CronTrigger(day_of_week="mon-fri", hour=17, minute=15, timezone=tz),
-        id="ob_session2_stop",
+        scheduled_intraday_stop,
+        CronTrigger(day_of_week="mon-thu", hour=17, minute=16, timezone=tz),
+        id="intraday_monthu_s2_stop",
+        replace_existing=True,
+    )
+
+    # 5. IDX Intraday Sessions (WITA) — Friday (09:55-12:32 & 14:58-17:16)
+    scheduler.add_job(
+        scheduled_intraday_start,
+        CronTrigger(day_of_week="fri", hour=9, minute=55, timezone=tz),
+        id="intraday_fri_s1_start",
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        scheduled_intraday_stop,
+        CronTrigger(day_of_week="fri", hour=12, minute=32, timezone=tz),
+        id="intraday_fri_s1_stop",
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        scheduled_intraday_start,
+        CronTrigger(day_of_week="fri", hour=14, minute=58, timezone=tz),
+        id="intraday_fri_s2_start",
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        scheduled_intraday_stop,
+        CronTrigger(day_of_week="fri", hour=17, minute=16, timezone=tz),
+        id="intraday_fri_s2_stop",
         replace_existing=True,
     )
 

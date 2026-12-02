@@ -130,6 +130,21 @@ services:
     networks:
       - stockbit_net
 
+  adminer:
+    image: adminer:latest
+    container_name: stockbit_adminer
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Makassar}
+      ADMINER_DEFAULT_SERVER: postgres
+    ports:
+      - "${ADMINER_PORT:-8082}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - stockbit_net
+
 volumes:
   pg_data:
   redis_data:

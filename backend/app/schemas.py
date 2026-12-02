@@ -38,6 +38,25 @@ class WatchlistToggleRequest(BaseModel):
     track_orderbook: bool = True
 
 
+class RunningTradeControlRequest(BaseModel):
+    action: str = Field(..., pattern="^(start|stop|capture_once)$")
+    scope: str | None = Field(default=None, pattern="^(watchlist|all_active)$")
+    min_lot: int | None = Field(default=None, ge=1, le=100000)
+    tickers: list[str] | None = None
+    use_simulation_if_no_jwt: bool = Field(default=False)
+
+
+class RunningTradeWatchlistRequest(BaseModel):
+    tickers: list[str]
+    track_running_trade: bool = True
+
+
+class RunningTradeTruncateRequest(BaseModel):
+    trade_date: date | None = None
+    ticker: str | None = None
+    all_partitions: bool = False
+
+
 class ManualJwtRequest(BaseModel):
     token: str = Field(..., min_length=20)
     account_label: str | None = "Manual UI Token"
@@ -51,6 +70,11 @@ class SettingsUpdateRequest(BaseModel):
     orderbook_poll_interval_sec: float | None = Field(default=None, ge=0.5, le=60.0)
     orderbook_deduplicate: bool | None = None
     orderbook_scope: str | None = Field(default=None, pattern="^(watchlist|all_active)$")
+    running_trade_poll_interval_sec: float | None = Field(default=None, ge=0.5, le=30.0)
+    running_trade_scope: str | None = Field(default=None, pattern="^(watchlist|all_active)$")
+    running_trade_min_lot: int | None = Field(default=None, ge=1, le=100000)
+    running_trade_retention_days: int | None = Field(default=None, ge=1, le=90)
+    running_trade_max_rps: int | None = Field(default=None, ge=1, le=20)
     broksum_concurrency: int | None = Field(default=None, ge=1, le=50)
     orderbook_concurrency: int | None = Field(default=None, ge=1, le=50)
     max_requests_per_second: int | None = Field(default=None, ge=1, le=50)

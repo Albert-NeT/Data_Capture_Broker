@@ -5,9 +5,11 @@ from __future__ import annotations
 import hashlib
 import json
 import random
-from datetime import date, timedelta
+import time
+from datetime import date, datetime, time as dt_time, timedelta
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 from tenacity import (
@@ -19,6 +21,7 @@ from tenacity import (
 
 from app.auth.jwt_manager import get_active_jwt, request_playwright_refresh
 from app.config import settings
+from app.database import sanitize_ticker
 from app.redis_client import acquire_rate_limit_slot, publish_event
 
 
@@ -303,6 +306,114 @@ def normalize_orderbook_payload(raw_json: dict[str, Any], max_levels: int = 5) -
     }
 
 
+_SIM_RT_SEQ = int(time.time() * 1000)
+
+
+def _clean_broker_type(raw_val: Any) -> str | None:
+    text_val = str(raw_val or "").strip().upper()
+    if not text_val or "UNSPECIFIED" in text_val:
+        return None
+    cleaned = text_val.replace("BROKER_TYPE_", "")
+    return cleaned[:12] or None
+
+
+def normalize_running_trade_payload(
+    raw_json: dict[str, Any],
+    anchor_wib_date: date | None = None,
+) -> dict[str, Any]:
+    """
+    Normalize Stockbit `/order-trade/running-trade` JSON payload.
+    Anchors WIB (`Asia/Jakarta`) trade time to `Asia/Makassar` (WITA) for `trade_date` and `executed_at`.
+    """
+    data = raw_json.get("data") if isinstance(raw_json, dict) else None
+    if not isinstance(data, dict):
+        return {"is_open_market": False, "trades": []}
+
+    is_open_market = bool(data.get("is_open_market", False))
+    items = data.get("running_trade") or []
+    if not isinstance(items, list):
+        return {"is_open_market": is_open_market, "trades": []}
+
+    wib_tz = ZoneInfo("Asia/Jakarta")
+    wita_tz = ZoneInfo("Asia/Makassar")
+    base_wib_date = anchor_wib_date or datetime.now(wib_tz).date()
+
+    trades: list[dict[str, Any]] = []
+    for idx, item in enumerate(items):
+        if not isinstance(item, dict):
+            continue
+        raw_code = str(item.get("code") or item.get("symbol") or "").strip().upper()
+        try:
+            ticker = sanitize_ticker(raw_code)
+        except ValueError:
+            continue
+
+        price = _to_int(item.get("price"))
+        lot = _to_int(item.get("lot"))
+        if price <= 0 or lot <= 0:
+            continue
+
+        raw_time = str(item.get("time") or "").strip()
+        try:
+            parsed_t = dt_time.fromisoformat(raw_time) if raw_time else datetime.now(wib_tz).time()
+        except ValueError:
+            parsed_t = datetime.now(wib_tz).time()
+
+        dt_wib = datetime.combine(base_wib_date, parsed_t, tzinfo=wib_tz)
+        dt_wita = dt_wib.astimezone(wita_tz)
+
+        trade_number = _to_int(item.get("trade_number"))
+        if trade_number <= 0:
+            digest = hashlib.md5(
+                f"{ticker}:{raw_time}:{price}:{lot}:{idx}".encode("utf-8")
+            ).hexdigest()[:12]
+            trade_number = int(digest, 16)
+
+        raw_id = _to_int(item.get("id"))
+        stockbit_id = raw_id if raw_id > 0 else None
+
+        val_obj = item.get("value")
+        if isinstance(val_obj, dict):
+            trade_val = _to_decimal(val_obj.get("raw"))
+        else:
+            trade_val = _to_decimal(val_obj)
+        if trade_val <= 0:
+            trade_val = (Decimal(price) * Decimal(lot) * Decimal(100)).quantize(Decimal("0.01"))
+
+        raw_action = str(item.get("action") or "").strip().lower()
+        side = "BUY" if raw_action == "buy" else ("SELL" if raw_action == "sell" else "NEUTRAL")
+
+        raw_change = str(item.get("change") or "0").replace("%", "").replace("+", "").strip()
+        change_pct = _to_decimal(raw_change)
+        market_type = str(item.get("market_board") or "RG").strip().upper()[:8] or "RG"
+
+        buyer_broker = str(item.get("buyer") or "").strip().upper()[:6] or None
+        seller_broker = str(item.get("seller") or "").strip().upper()[:6] or None
+
+        trades.append(
+            {
+                "trade_date": dt_wita.date(),
+                "executed_at": dt_wita,
+                "ticker": ticker,
+                "trade_number": trade_number,
+                "stockbit_id": stockbit_id,
+                "price": price,
+                "lot": lot,
+                "trade_val": trade_val,
+                "side": side,
+                "change_pct": change_pct,
+                "market_type": market_type,
+                "buyer_broker": buyer_broker,
+                "seller_broker": seller_broker,
+                "buyer_type": _clean_broker_type(item.get("buyer_type")),
+                "seller_type": _clean_broker_type(item.get("seller_type")),
+            }
+        )
+
+    trades.sort(key=lambda t: (t["trade_number"], t["executed_at"]), reverse=True)
+    return {"is_open_market": is_open_market, "trades": trades}
+
+
 def generate_simulated_broksum(ticker: str, trade_date: date, investor_type: str = "ALL") -> dict[str, Any]:
     """Opt-in realistic simulation payload for testing/demo when live Stockbit JWT is not set."""
     rng = random.Random(f"{ticker}:{trade_date.isoformat()}:{investor_type}")
@@ -382,6 +493,69 @@ def generate_simulated_orderbook(ticker: str) -> dict[str, Any]:
     }
 
 
+def generate_simulated_running_trade(
+    tickers: list[str] | None = None,
+    count: int = 20,
+    min_lot: int = 1,
+) -> dict[str, Any]:
+    """Opt-in realistic IDX Time & Sales batch for offline demo/testing when JWT is unavailable."""
+    global _SIM_RT_SEQ
+    pool = (
+        [sanitize_ticker(t) for t in tickers if t.strip()]
+        if tickers
+        else ["BBCA", "BBRI", "BMRI", "BBNI", "TLKM", "ASII", "GOTO", "BREN", "AMMN", "ADRO", "ANTM", "PANI"]
+    )
+    if not pool:
+        pool = ["BBCA", "BBRI", "BMRI"]
+
+    rng = random.Random()
+    now_wib = datetime.now(ZoneInfo("Asia/Jakarta"))
+    time_str = now_wib.strftime("%H:%M:%S")
+    brokers = ["AK", "BK", "YP", "XL", "CC", "NI", "ZP", "PD", "MG", "SQ"]
+    rows: list[dict[str, Any]] = []
+
+    for i in range(max(1, min(100, count))):
+        _SIM_RT_SEQ += 1
+        tk = rng.choice(pool)
+        seed_val = sum(ord(c) for c in tk)
+        prev = 250 + (seed_val % 40) * 100
+        tick = 2 if prev < 500 else (5 if prev < 2000 else (10 if prev < 5000 else 25))
+        step = rng.randint(-4, 5)
+        price = max(50, prev + step * tick)
+        pct = ((price - prev) / max(1, prev)) * 100.0
+        sign = "+" if pct > 0 else ""
+
+        floor_lot = max(1, min_lot)
+        is_whale = rng.random() < 0.16
+        lot = rng.randint(max(floor_lot, 500), max(floor_lot + 500, 2800)) if is_whale else rng.randint(floor_lot, max(floor_lot + 40, 260))
+        raw_val = price * lot * 100
+        formatted_val = f"{raw_val / 1_000_000:.1f}M" if raw_val >= 1_000_000 else f"{raw_val / 1_000:.1f}K"
+        action = "buy" if rng.random() >= 0.44 else "sell"
+
+        rows.append(
+            {
+                "id": str(5_174_000_000 + (_SIM_RT_SEQ % 1_000_000)),
+                "time": time_str,
+                "action": action,
+                "code": tk,
+                "price": f"{price:,}",
+                "change": f"{sign}{pct:.2f}%",
+                "lot": f"{lot:,}",
+                "is_broker_exists": True,
+                "buyer": rng.choice(brokers),
+                "seller": rng.choice(brokers),
+                "trade_number": str(_SIM_RT_SEQ),
+                "buyer_type": "BROKER_TYPE_FOREIGN" if rng.random() < 0.35 else "BROKER_TYPE_LOCAL",
+                "seller_type": "BROKER_TYPE_FOREIGN" if rng.random() < 0.35 else "BROKER_TYPE_LOCAL",
+                "market_board": "RG",
+                "value": {"raw": raw_val, "formatted": formatted_val},
+            }
+        )
+
+    rows.reverse()
+    return {"message": "Simulated running trade data", "data": {"is_open_market": True, "running_trade": rows}}
+
+
 class StockbitClient:
     """Shared async HTTP/2 client with rate-limiting and retry resilience."""
 
@@ -417,14 +591,20 @@ class StockbitClient:
         wait=wait_exponential(multiplier=1.2, min=1, max=12),
         reraise=True,
     )
-    async def _request_json(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    async def _request_json(
+        self,
+        path: str,
+        params: dict[str, Any] | list[tuple[str, Any]] | None = None,
+        rate_bucket: str = "default",
+        max_rps: int | None = None,
+    ) -> dict[str, Any]:
         jwt_token = await get_active_jwt()
         if not jwt_token:
             raise StockbitAuthError(
                 "Token JWT Stockbit belum aktif atau sudah kedaluwarsa. Silakan masukkan/refresh JWT di menu Auth & Settings."
             )
 
-        await acquire_rate_limit_slot()
+        await acquire_rate_limit_slot(max_per_sec=max_rps, bucket=rate_bucket)
         client = await self._get_client()
         resp = await client.get(
             path,
@@ -495,6 +675,53 @@ class StockbitClient:
             else:
                 raise
         return normalize_orderbook_payload(raw, max_levels=levels_limit)
+
+    async def fetch_running_trades(
+        self,
+        symbols: list[str] | None = None,
+        min_lot: int = 1,
+        limit: int = 100,
+        cursor_trade_number: int | None = None,
+        allow_simulation: bool = False,
+    ) -> dict[str, Any]:
+        """
+        Fetch Stockbit live Running Trade stream via `/order-trade/running-trade`.
+        Uses repeated `("symbols", ...)` query tuples and `minimum_lot` to avoid HTTP 400 / 40-row cap.
+        """
+        params: list[tuple[str, str]] = [
+            ("sort", "DESC"),
+            ("limit", str(max(1, min(100, int(limit))))),
+            ("order_by", "RUNNING_TRADE_ORDER_BY_TIME"),
+            ("action_type", "RUNNING_TRADE_ACTION_TYPE_ALL"),
+        ]
+        if symbols:
+            for sym in symbols:
+                params.append(("symbols", sanitize_ticker(sym)))
+            if min_lot > 1:
+                params.append(("minimum_lot", str(min_lot)))
+        else:
+            params.append(("minimum_lot", str(max(1, int(min_lot)))))
+
+        if cursor_trade_number is not None and cursor_trade_number > 0:
+            params.append(("trade_number", str(cursor_trade_number)))
+
+        try:
+            raw = await self._request_json(
+                "/order-trade/running-trade",
+                params=params,
+                rate_bucket="running_trade",
+                max_rps=settings.running_trade.max_rps,
+            )
+        except StockbitAuthError:
+            if allow_simulation:
+                raw = generate_simulated_running_trade(
+                    tickers=symbols,
+                    count=min(25, limit),
+                    min_lot=min_lot,
+                )
+            else:
+                raise
+        return normalize_running_trade_payload(raw)
 
     async def fetch_all_idx_tickers(self) -> list[dict[str, Any]]:
         """Fetch full ~900+ IDX stock universe from Stockbit company list API."""

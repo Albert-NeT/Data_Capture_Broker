@@ -69,11 +69,16 @@ def inspect_token_metadata(token: str) -> dict[str, Any]:
         )
         remaining_sec = int((expires_at - now).total_seconds()) if expires_at else None
         is_expired = remaining_sec is not None and remaining_sec <= 0
+        nested = claims.get("data") if isinstance(claims.get("data"), dict) else {}
         account = (
             claims.get("email")
             or claims.get("username")
             or claims.get("user")
             or claims.get("sub")
+            or nested.get("ema")
+            or nested.get("use")
+            or nested.get("ful")
+            or nested.get("uid")
             or "Stockbit User"
         )
         return {
@@ -211,6 +216,9 @@ async def get_jwt_status() -> dict[str, Any]:
 
 async def request_playwright_refresh() -> None:
     r = get_redis()
+    acquired = await r.set("stockbit:auth:refresh_cooldown", "1", ex=45, nx=True)
+    if not acquired:
+        return
     await r.publish(REFRESH_TRIGGER_CHANNEL, "refresh")
     await publish_event(
         "AUTH_REFRESH_REQUESTED",

@@ -12,8 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt_manager import get_jwt_status
 from app.collectors.orderbook_collector import orderbook_engine
+from app.collectors.running_trade_collector import running_trade_engine
 from app.config import settings
-from app.database import get_db, list_orderbook_tables
+from app.database import get_db, list_orderbook_tables, list_running_trade_partitions
 from app.models import BrokerSummaryDaily, BrokerSummaryMeta, JobRun, Ticker
 from app.redis_client import get_recent_events, get_redis
 from app.scheduler_runner import SCHEDULER_STATUS_KEY
@@ -31,6 +32,9 @@ async def get_overview_dashboard(session: AsyncSession = Depends(get_db)) -> dic
     watchlist_count = await session.scalar(
         select(func.count()).select_from(Ticker).where(Ticker.track_orderbook.is_(True))
     ) or 0
+    rt_watchlist_count = await session.scalar(
+        select(func.count()).select_from(Ticker).where(Ticker.track_running_trade.is_(True))
+    ) or 0
     total_broksum_rows = await session.scalar(
         select(func.count()).select_from(BrokerSummaryDaily)
     ) or 0
@@ -47,6 +51,8 @@ async def get_overview_dashboard(session: AsyncSession = Depends(get_db)) -> dic
 
     ob_tables = await list_orderbook_tables(session)
     total_ob_rows = sum(t["row_count"] for t in ob_tables)
+    rt_partitions = await list_running_trade_partitions(session)
+    total_rt_rows = sum(p["row_count"] for p in rt_partitions)
 
     # 14-day capture trend for ApexCharts
     since_date = date.today() - timedelta(days=14)
@@ -74,10 +80,13 @@ async def get_overview_dashboard(session: AsyncSession = Depends(get_db)) -> dic
         "kpis": {
             "active_tickers": int(total_tickers),
             "orderbook_watchlist": int(watchlist_count),
+            "running_trade_watchlist": int(rt_watchlist_count),
             "total_broksum_rows": int(total_broksum_rows),
             "distinct_trading_days": int(distinct_broksum_days),
             "orderbook_tables_count": len(ob_tables),
             "total_orderbook_snapshots": int(total_ob_rows),
+            "running_trade_partitions_count": len(rt_partitions),
+            "total_running_trades": int(total_rt_rows),
             "orderbook_max_levels": settings.orderbook.max_levels,
             "worker_concurrency": settings.workers.broksum_concurrency,
         },
@@ -95,6 +104,7 @@ async def get_overview_dashboard(session: AsyncSession = Depends(get_db)) -> dic
         if latest_eod_job
         else None,
         "orderbook_engine": orderbook_engine.get_runtime_stats(),
+        "running_trade_engine": running_trade_engine.get_runtime_stats(),
         "scheduler": scheduler_status,
         "daily_trend": [dict(r) for r in trend_rows],
         "recent_events": recent_events,

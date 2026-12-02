@@ -4,6 +4,7 @@ import { AppLayout, LiveEvent } from "./components/AppLayout";
 import { OverviewPage } from "./pages/OverviewPage";
 import { BroksumPage } from "./pages/BroksumPage";
 import { OrderbookPage } from "./pages/OrderbookPage";
+import { RunningTradePage } from "./pages/RunningTradePage";
 import { WorkersPage } from "./pages/WorkersPage";
 import { SettingsPage } from "./pages/SettingsPage";
 
@@ -58,6 +59,7 @@ export default function App() {
           <Route path="/" element={<OverviewPage liveEvents={liveEvents} />} />
           <Route path="/broksum" element={<BroksumPage />} />
           <Route path="/orderbook" element={<OrderbookPage />} />
+          <Route path="/running-trade" element={<RunningTradePage />} />
           <Route path="/workers" element={<WorkersPage />} />
           <Route path="/settings" element={<SettingsPage />} />
         </Routes>
